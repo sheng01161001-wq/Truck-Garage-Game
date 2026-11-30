@@ -1,5 +1,6 @@
 // 地圖：山景地形、道路、城市、港口、工地、農場、加油站、路燈、紅綠燈、室內改裝廠
 import * as THREE from 'three';
+import { buildStreetLife } from './streetlife.js';
 import { WET, floorReflect } from './wetroad.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -7,7 +8,7 @@ import { rng, makeNoise, clamp, canvasTex, FONT } from './util.js';
 import {
   setLowTex, asphaltTex, noiseBumpTex, concreteTex, grassTex, facadeTex, photoMap, photoDetail, corrugatedTex, boardTex, gravelTex, fieldTex, stripeTex, ledTex, pbrDetail,
 } from './textures.js';
-import { naturalHeight, terrainHeight, buildHighway, LUMBER, nearHighway, inCity, isInterchangeRoad, PIERS, GATES } from './highway.js';
+import { naturalHeight, terrainHeight, buildHighway, LUMBER, nearHighway, inCity, isInterchangeRoad, PIERS, GATES, hwAt, roadY } from './highway.js';
 import { nearStruct, buildElevated } from './elevated.js';
 import { ENV } from './envLoader.js';
 import { initScenery, setSceneryNight, place, scatter, has, sizeOf } from './scenery.js';
@@ -922,6 +923,8 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     }
   }
 
+  if (!low && has('gantry')) { const q = hwAt(22, 0); place(root, 'gantry', q.x, roadY(22), q.z, q.hd + Math.PI / 2); } // v60：收費站前的 ETC 感應門架
+  if (!low) buildStreetLife(root, { ROADS, ROAD_W, addSnow, boxes, mode: real ? 'high' : 'mid' }); // v60：路人、停放機車、路邊雜物
   // v57：路面裂縫補丁油漬、路邊立體草
   if (real) {
     const rr = rng(5757), spots = [];

@@ -205,15 +205,10 @@ export function drawCluster(cv, d) {
   const mx = W / 2;
   arrow(ctx, mx - 16, 24, -1, d.indL && d.blink);
   arrow(ctx, mx + 16, 24, 1, d.indR && d.blink);
-  // v33：警示燈一排（亮＝開著）
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold 13px sans-serif';
-  const lamp = (txt, on, col, y) => { ctx.globalAlpha = on ? 1 : 0.22; ctx.fillStyle = col; ctx.fillText(txt, mx, y); };
-  lamp(d.highBeam ? '◉ 遠燈' : '◉ 大燈', d.lights, '#4aa3ff', 46);
-  lamp('雨刷', d.wipers, '#9fe3ff', 64);
-  lamp('煞車', d.brake, '#ff7a5a', 82);
-  lamp('(P) 手煞車', d.handbrake, '#ff3b30', 100);
-  lamp('氣壓過低', d.air < 0.4, '#ffb020', 118);
-  lamp(d.engineOff ? '引擎熄火' : '引擎', d.engineWarn, '#ffb020', 136);
+  // v60：警示燈圖示（兩排）
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  [[d.highBeam ? 'high' : 'low', d.lights, d.highBeam ? '#4aa3ff' : '#35d06e'], ['wiper', d.wipers, '#9fe3ff'], ['brake', d.brake, '#ff5a45'], ['park', d.handbrake, '#ff3b30'], ['air', d.air < 0.4, '#ff3b30'], ['engine', d.engineWarn, '#ffb020'], ['oil', d.oil, '#ff3b30'], ['batt', d.batt, '#ff3b30']].forEach(([k, on, c], i) => lampIcon(ctx, mx - 17 + (i % 2) * 34, 56 + Math.floor(i / 2) * 27, k, on ? c : '#39414a', false));
+  ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.globalAlpha = 1; ctx.fillStyle = d.manual ? '#ffd166' : '#8fd3ff'; ctx.fillText(d.manual ? '手排 M' : '自排 A', mx, 154);
   bar(ctx, 14, H - 18, 120, '油量', d.fuel, '#2ecc71', d.fuel < 0.15);
   bar(ctx, 140, H - 18, 118, '水溫', d.temp, '#4aa3ff', d.temp > 0.9);
@@ -266,19 +261,35 @@ export function drawDash(cv, d) {
   ctx.fillStyle = '#93a1ae'; ctx.font = '20px sans-serif'; ctx.fillText('km/h', mx, 130);
   ctx.fillStyle = '#11202a'; roundRectPath(ctx, mx - 132, 146, 112, 50, 12); ctx.fill(); ctx.fillStyle = d.gear === 'R' ? '#ff8a80' : '#ffd166'; ctx.font = 'bold 36px sans-serif'; ctx.fillText(d.gear, mx - 76, 172);
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(mx + 76, 171, 30, 0, Math.PI * 2); ctx.fill(); ctx.lineWidth = 8; ctx.strokeStyle = '#e02020'; ctx.beginPath(); ctx.arc(mx + 76, 171, 26, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = '#111'; ctx.font = 'bold 26px sans-serif'; ctx.fillText(String(d.speedLimit), mx + 76, 173);
-  // 警示燈（兩排）
-  const lamps = [['大燈', d.lights && !d.highBeam, '#35d06e'], ['遠燈', d.lights && d.highBeam, '#4aa3ff'], ['雨刷', d.wipers, '#9fe3ff'], ['煞車', d.brake, '#ff7a5a'], ['手煞車', d.handbrake, '#ff3b30'], ['氣壓', d.air < 0.4, '#ffb020'], ['引擎', d.engineWarn, '#ffb020'], ['排氣', d.retarder, '#c9a4ff']];
-  ctx.font = 'bold 18px sans-serif';
-  lamps.forEach(([t, on, c], i) => { const lx = mx - 150 + (i % 4) * 100, ly = 219 + Math.floor(i / 4) * 27; ctx.globalAlpha = on ? 1 : 0.2; ctx.fillStyle = c; ctx.beginPath(); ctx.arc(lx - 32, ly, 5, 0, Math.PI * 2); ctx.fill(); ctx.fillText(t, lx + 4, ly + 1); });
-  ctx.globalAlpha = 1;
-  // 油量、水溫、氣壓、車損
-  [['油量', d.fuel, '#2ecc71', d.fuel < 0.15], ['水溫', d.temp, '#4aa3ff', d.temp > 0.9], ['氣壓', d.air, '#b38cff', d.air < 0.4], ['車損', d.damage, '#ffb020', d.damage > 0.7]].forEach(([t, v, c, warn], i) => {
-    const bx = mx - 190 + i * 97, bw = 88; ctx.fillStyle = warn ? '#ff6b5e' : '#aeb9c3'; ctx.font = '16px sans-serif'; ctx.textAlign = 'left'; ctx.fillText(t, bx, 276);
-    ctx.fillStyle = '#05070a'; roundRectPath(ctx, bx, 287, bw, 10, 5); ctx.fill(); ctx.fillStyle = warn ? '#ff4d4d' : c; roundRectPath(ctx, bx, 287, Math.max(6, bw * clamp(v, 0, 1)), 10, 5); ctx.fill();
+  // v60：警示燈（真車的圖示，亮＝開著或有狀況）
+  const icons = [['low', d.lights && !d.highBeam, '#35d06e'], ['high', d.lights && d.highBeam, '#4aa3ff'], ['wiper', d.wipers, '#9fe3ff'], ['brake', d.brake, '#ff5a45'], ['park', d.handbrake, '#ff3b30'], ['air', d.air < 0.4, '#ff3b30'], ['engine', d.engineWarn, '#ffb020'], ['oil', d.oil, '#ff3b30'], ['batt', d.batt, '#ff3b30'], ['temp', d.temp > 0.9, '#ff3b30'], ['ret', d.retarder, '#c9a4ff']];
+  icons.forEach(([k, on, c], i) => lampIcon(ctx, mx - 190 + i * 38, 224, k, on ? c : '#39414a', on && !LITE));
+  // 油量、水溫、氣壓、車損：刻度＋數字
+  [['油量', d.fuel, '#2ecc71', d.fuel < 0.15, `${Math.round(d.fuel * 100)}%`, 0.15], ['水溫', clamp((d.temp - 0.2) / 0.8, 0.04, 1), '#4aa3ff', d.temp > 0.9, `${Math.round(40 + d.temp * 62)}°C`, -1], ['氣壓', d.air, '#b38cff', d.air < 0.4, `${(d.air * 10).toFixed(1)} bar`, 0.4], ['車損', d.damage, '#ffb020', d.damage > 0.7, `${Math.round(d.damage * 100)}%`, -1]].forEach(([t, v, c, warn, txt, red], i) => {
+    const bx = mx - 190 + i * 97, bw = 88; ctx.fillStyle = warn ? '#ff6b5e' : '#8f9aa4'; ctx.font = '14px sans-serif'; ctx.textAlign = 'left'; ctx.fillText(t, bx, 262); ctx.textAlign = 'right'; ctx.fillStyle = warn ? '#ff6b5e' : '#e6edf2'; ctx.font = 'bold 15px sans-serif'; ctx.fillText(txt, bx + bw, 262);
+    ctx.fillStyle = '#05070a'; roundRectPath(ctx, bx, 273, bw, 11, 5); ctx.fill(); ctx.fillStyle = warn ? '#ff4d4d' : c; roundRectPath(ctx, bx, 273, Math.max(6, bw * clamp(v, 0, 1)), 11, 5); ctx.fill();
+    if (red > 0) { ctx.fillStyle = '#ff4d4d'; ctx.fillRect(bx, 286, bw * red, 3); }
+    ctx.fillStyle = '#56616b'; for (let k = 0; k <= 4; k++) ctx.fillRect(bx + (bw - 2) * k / 4, 286, 2, k % 2 ? 4 : 7);
   });
   ctx.textAlign = 'center'; ctx.fillStyle = d.rollover ? '#ff6b5e' : '#93a1ae'; ctx.font = '17px sans-serif';
   const odo = d.odo >= 1000 ? (d.odo / 1000).toFixed(1) + ' km' : Math.round(d.odo) + ' m';
   ctx.fillText(d.rollover ? '翻車了：按 Backspace 救援' : `總重 ${d.tons} 噸　里程 ${odo}${d.brakeTemp > 0.3 ? `　煞車 ${Math.round(80 + d.brakeTemp * 420)}°C` : ''}`, mx, 315);
+}
+// 警示燈圖示（畫在 30×30 的格子裡）
+function lampIcon(ctx, x, y, k, c, glowOn) {
+  ctx.save(); ctx.translate(x, y); ctx.strokeStyle = ctx.fillStyle = c; ctx.lineWidth = 2.4; ctx.lineCap = ctx.lineJoin = 'round'; if (glowOn) { ctx.shadowColor = c; ctx.shadowBlur = 8; }
+  const L = (...a) => { ctx.beginPath(); ctx.moveTo(a[0], a[1]); for (let i = 2; i < a.length; i += 2) ctx.lineTo(a[i], a[i + 1]); ctx.stroke(); }, A = (cx, cy, r, a0 = 0, a1 = 6.2832) => { ctx.beginPath(); ctx.arc(cx, cy, r, a0, a1); ctx.stroke(); }, T = (t, s = 14, dy = 1) => { ctx.font = `bold ${s}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, 0, dy); };
+  if (k === 'low' || k === 'high') { ctx.beginPath(); ctx.moveTo(1, -9); ctx.quadraticCurveTo(14, -8, 14, 0); ctx.quadraticCurveTo(14, 8, 1, 9); ctx.closePath(); ctx.stroke(); for (const d of [-7, 0, 7]) L(-3, d, -13, k === 'low' ? d + 4 : d); }
+  else if (k === 'wiper') { A(0, 10, 18, Math.PI * 1.22, Math.PI * 1.78); L(-10, 8, 11, 8); L(0, 8, 8, -6); }
+  else if (k === 'brake') { A(0, 0, 8.5); A(0, 0, 13, 2.2, 4.1); A(0, 0, 13, -0.95, 0.95); T('!', 14); }
+  else if (k === 'park') { A(0, 0, 8.5); A(0, 0, 13, 2.2, 4.1); A(0, 0, 13, -0.95, 0.95); T('P', 12); }
+  else if (k === 'air') { A(0, 2, 10, 2.5, 6.9); L(0, 2, 5, -5); T('AIR', 8, 11); }
+  else if (k === 'engine') { L(-6, -9, 4, -9); L(-1, -9, -1, -6); L(-8, -5, 5, -5, 8, -1, 12, -1, 12, 8, 8, 8, 6, 10, -3, 10, -8, 5, -8, -5); L(-12, -3, -12, 5); L(-12, 1, -8, 1); }
+  else if (k === 'oil') { L(-13, -2, -8, -3, -5, 6, 8, 6, 13, -4, 9, -3, 6, 0, -4, 0); L(0, 0, 0, -5); L(-3, -5, 3, -5); ctx.beginPath(); ctx.arc(13, 4, 1.8, 0, 7); ctx.fill(); }
+  else if (k === 'batt') { ctx.strokeRect(-12, -6, 24, 15); L(-8, -6, -8, -9, -4, -9, -4, -6); L(4, -6, 4, -9, 8, -9, 8, -6); L(-8, 1, -3, 1); L(3, 1, 8, 1); L(5.5, -1.5, 5.5, 3.5); }
+  else if (k === 'temp') { L(0, -11, 0, 3); L(0, -11, 4, -11); L(0, -6, 4, -6); ctx.beginPath(); ctx.arc(0, 5, 3.6, 0, 7); ctx.fill(); L(-12, 10, -8, 8, -4, 10); L(4, 10, 8, 8, 12, 10); }
+  else { A(0, 0, 10); A(0, 0, 3.5); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.2832; L(Math.cos(a) * 4, Math.sin(a) * 4, Math.cos(a + 0.5) * 9, Math.sin(a + 0.5) * 9); } }
+  ctx.restore();
 }
 function arrow2(ctx, x, y, dir, on) {
   ctx.fillStyle = on ? '#2bff7a' : '#2a332e'; ctx.beginPath(); ctx.moveTo(x + dir * 26, y); ctx.lineTo(x - dir * 2, y - 21); ctx.lineTo(x - dir * 2, y - 9); ctx.lineTo(x - dir * 24, y - 9); ctx.lineTo(x - dir * 24, y + 9); ctx.lineTo(x - dir * 2, y + 9); ctx.lineTo(x - dir * 2, y + 21); ctx.fill();

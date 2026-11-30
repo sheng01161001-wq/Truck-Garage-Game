@@ -12,6 +12,7 @@ import { updateGrass } from './js/grass.js';
 import { createWetReflection, WET } from './js/wetroad.js';
 import { setCabDetail } from './js/cabDetail.js';
 import { NEW_DEFAULTS, NEW_CATALOG, NEW_KEYS, PART_TABS, perf, summary } from './js/partsCatalog.js';
+import { updateStreetLife } from './js/streetlife.js';
 import { createInspector } from './js/inspector.js';
 import { REAL_SPEC, realKey } from './js/truckParts.js';
 import { terrainReady } from './js/terrain.js';
@@ -25,7 +26,7 @@ import { drawCluster, drawDash, drawMinimap, computeRoute, drawWorldMap, mapBoun
 import { clamp, wrapAngle } from './js/util.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v59';
+const VERSION = 'v60';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -1859,7 +1860,7 @@ function updateHud(dt) {
   const dash = {
     rpm: S.rpm, kmh: Math.abs(S.v) * 3.6, speedLimit: S.speedLimit, brakeTemp: S.brakeTemp, rollover: S.rollover, gear: !S.engineOn ? 'OFF' : S.gear === 0 ? 'N' : S.gear < 0 ? 'R' : (Math.abs(S.v) < 0.05 && S.thr < 0.05 && save.settings.gearbox !== 'manual' ? 'N' : (save.settings.gearbox === 'manual' ? 'M' : 'A') + S.gear), handbrake: S.handbrake, air: S.air, highBeam: S.highBeam, cruise: S.cruise ? Math.round(S.cruise * 3.6) : 0, engineOff: !S.engineOn, odo: save.odo || 0, manual: save.settings.gearbox === 'manual',
     fuel: save.fuel, temp: S.temp, damage: save.damage, indL: S.ind === 'L' || S.ind === 'H', indR: S.ind === 'R' || S.ind === 'H', blink: S.blink,
-    lights: S.lights, wipers: S.wipers, brake: input.down || S.handbrake, engineWarn: save.damage > 0.6 || save.fuel <= 0 || !S.engineOn, tons: Math.round(9 + (S.coupled ? (TRAILER_PHYS[curTrailer()] || TRAILER_PHYS.box).empty + tons : 0)), retarder: S.retarder,
+    lights: S.lights, wipers: S.wipers, brake: input.down || S.handbrake, engineWarn: save.damage > 0.6 || save.fuel <= 0 || !S.engineOn, tons: Math.round(9 + (S.coupled ? (TRAILER_PHYS[curTrailer()] || TRAILER_PHYS.box).empty + tons : 0)), retarder: S.retarder, engineOff: !S.engineOn, oil: !S.engineOn || S.rpm < 450, batt: !S.engineOn, coupled: S.coupled,
   };
   if (S.cam === 2) {
     drawCluster(cabCv, dash);
@@ -2068,7 +2069,7 @@ function frame(dt) {
   if (rig.rainbowGlow) { const c = new THREE.Color().setHSL((S.time * 0.5) % 1, 1, 0.55); rig.glowMat.color.copy(c); rig.glowLight.color.copy(c); }
   // 紅綠燈、車流、路燈光
   updateTrafficLights(S.time);
-  updateWorldAnim(S.time, dt); if (!showing()) { updateTrees(camera.position); updateGrass(camera.position, S.time); updateScenery(camera.position, dt); }
+  updateWorldAnim(S.time, dt); if (!showing()) { updateTrees(camera.position); updateGrass(camera.position, S.time); updateScenery(camera.position, dt); updateStreetLife(dt, camera.position, S, env.state.wet); }
   updateDayCycle(dt);
   updateMeta(dt);
   updateSpray(dt);

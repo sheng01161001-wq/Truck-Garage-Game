@@ -174,8 +174,8 @@ export function createEnv(renderer, scene, noHdr = false, far = false) {
     stars.visible = nightish && !rainy && !foggy && !snowy;
     moon.visible = nightish && !rainy && !foggy && !snowy;
     moon.position.copy(lightDir).multiplyScalar(2400);
-    const sk = weather === 'clear' && time === 'day' ? 1 : weather === 'clear' && time === 'dawn' ? 0.6 : 0; state.skyTo = sk; state.cloudTo = sk > 0 ? 1 : 0; if (!mix) { skyK.value = sk; if (clouds) clouds.material.uniforms.uK.value = state.cloudTo; } // 自動日夜循環時慢慢變，不要一下子跳
-    if (clouds) { clouds.material.uniforms.uSun.value.copy(sunDir); clouds.material.uniforms.uCol.value.set(P.sunColor).lerp(new THREE.Color(0xffffff), 0.55).multiplyScalar(time === 'dawn' ? 1.1 : 1.5); clouds.material.uniforms.uShade.value.set(P.hemiSky).lerp(new THREE.Color(0x9aa4b0), 0.5).multiplyScalar(0.55); }
+    const sk = weather === 'clear' && time === 'day' ? 1 : weather === 'clear' && time === 'dawn' ? 0.6 : 0; state.skyTo = sk; state.cloudTo = sk > 0 ? 1 : weather === 'clear' && time === 'dusk' ? 0.7 : 0; if (!mix) { skyK.value = sk; if (clouds) clouds.material.uniforms.uK.value = state.cloudTo; } // 自動日夜循環時慢慢變，不要一下子跳
+    if (clouds) { clouds.material.uniforms.uSun.value.copy(sunDir); clouds.material.uniforms.uCol.value.set(P.sunColor).lerp(new THREE.Color(0xffffff), 0.55).multiplyScalar(time === 'dawn' || time === 'dusk' ? 1.1 : 1.5); clouds.material.uniforms.uShade.value.set(P.hemiSky).lerp(new THREE.Color(0x9aa4b0), 0.5).multiplyScalar(0.55); }
     rain.visible = rainy; snow.visible = snowy; rain.material.opacity = storm ? 0.62 : 0.45;
     state.night = Math.min(1, P.night * (rainy || snowy ? 1.2 : 1));
     state.wet = rainy; state.snow = snowy; state.storm = thunder;
