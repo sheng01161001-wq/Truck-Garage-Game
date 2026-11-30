@@ -1,6 +1,6 @@
 // 地圖：山景地形、道路、城市、港口、工地、農場、加油站、路燈、紅綠燈、室內改裝廠
 import * as THREE from 'three';
-import { WET } from './wetroad.js';
+import { WET, floorReflect } from './wetroad.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, makeNoise, clamp, canvasTex, FONT } from './util.js';
@@ -84,6 +84,15 @@ let lampPools = null;
 const lampHeads = [];
 const tlMats = { z: {}, x: {} };
 export const SHOWROOM_LAMPS = []; // v51：展示間的燈位置（燈光和路燈共用同一組，燈的數量不變就不用重新編譯）
+// v59：展示間燈光（只改顏色和亮度，不加減燈）
+const SHOW = { panel: null, ring: null, accent: null, floor: [] };
+export const SHOW_LIGHTS = [
+  { n: '明亮白光', lamp: 0xfff4e6, k: 80, panel: 0xffffff, pi: 3, ring: 0x8a4d08, ri: 0.75, ac: 0x102b3d, ai: 0.55, env: 1 },
+  { n: '暖色展場', lamp: 0xffc98a, k: 62, panel: 0xffd9a8, pi: 2.2, ring: 0xff8a1a, ri: 1.4, ac: 0x7a3a08, ai: 1.2, env: 0.7 },
+  { n: '夜間霓虹', lamp: 0x9fc0ff, k: 20, panel: 0x4a78ff, pi: 1.4, ring: 0xff2fa0, ri: 3.2, ac: 0x18c8ff, ai: 3.4, env: 0.32 },
+  { n: '聚光燈', lamp: 0xffffff, k: 46, panel: 0xffffff, pi: 1.2, ring: 0xffffff, ri: 0.9, ac: 0x202428, ai: 0.4, env: 0.4, spot: true },
+];
+export function setShowLight(L) { if (!SHOW.panel) return; SHOW.panel.emissive.set(L.panel); SHOW.panel.emissiveIntensity = L.pi; SHOW.ring.emissive.set(L.ring); SHOW.ring.emissiveIntensity = L.ri; SHOW.accent.emissive.set(L.ac); SHOW.accent.emissiveIntensity = L.ai; }
 let worldRoot = null, showroomG = null, hiddenKids = null;
 // 改裝廠裡不用畫外面的世界（手機差很多）
 export function setWorldVisible(on) {
@@ -832,12 +841,14 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
   {
     const S = SHOWROOM, g = new THREE.Group(); g.position.set(S.x, S.y, S.z); root.add(g); showroomG = g;
     const fl = concreteTex(); fl.repeat.set(5, 4);
-    const floor = stdMat({ map: fl, color: 0x8a9096, roughness: 0.25, metalness: 0.1 });
+    const floor = stdMat({ map: fl, color: 0x565c62, roughness: 0.25, metalness: 0.1 });
+    if (real) floorReflect(floor);
     mesh(new THREE.BoxGeometry(34, 0.2, 48), floor, 0, -0.1, 0, g, { cast: false });
     const lineM = stdMat({ color: 0xf2c200, roughness: 0.6 });
     for (const x of [-6.5, 6.5]) mesh(new THREE.BoxGeometry(0.2, 0.02, 40), lineM, x, 0.01, 0, g, { cast: false });
     // 中央車輛展示區：地坪環形燈帶與定位刻度，保持地面齊平不影響車輪高度
     const stageDark = stdMat({ color: 0x202830, roughness: 0.42, metalness: 0.55 });
+    if (real) floorReflect(stageDark);
     const stageRing = stdMat({ color: 0xe7a52e, emissive: 0x8a4d08, emissiveIntensity: 0.75, roughness: 0.28, metalness: 0.65 });
     mesh(new THREE.CylinderGeometry(8.6, 8.6, 0.035, 96), stageDark, 0, 0.015, 5, g, { cast: false });
     const ring = new THREE.Mesh(new THREE.TorusGeometry(8.25, 0.055, 8, 120), stageRing); ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.055, 5); ring.receiveShadow = false; g.add(ring);
@@ -862,6 +873,13 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     const accent = stdMat({ color: 0x263746, emissive: 0x102b3d, emissiveIntensity: 0.55, metalness: 0.65, roughness: 0.35 });
     for (const x of [-16.65, 16.65]) mesh(new THREE.BoxGeometry(0.08, 9.5, 0.12), accent, x, 6, 0, g, { cast: false });
     for (const z of [-18, -12, 12, 18]) mesh(new THREE.BoxGeometry(0.08, 0.08, 3.8), stageRing, -16.72, 8.8, z, g, { cast: false });
+    SHOW.panel = panel; SHOW.ring = stageRing; SHOW.accent = accent;
+    // v59：現代化展場：牆上深色隔板＋LED 線燈、天花板燈條、鋼骨
+    const charcoal = stdMat({ color: 0x23272b, roughness: 0.55, metalness: 0.35 }), steelB = stdMat({ color: 0x4a5056, roughness: 0.45, metalness: 0.7 });
+    for (const sx of [1, -1]) for (let z = -20; z <= 20; z += 8) { mesh(new THREE.BoxGeometry(0.16, 5.2, 7.4), charcoal, sx * 16.7, 2.8, z, g, { cast: false }); mesh(new THREE.BoxGeometry(0.06, 0.07, 7.2), accent, sx * 16.58, 5.46, z, g, { cast: false }); mesh(new THREE.BoxGeometry(0.06, 4.9, 0.06), accent, sx * 16.58, 2.8, z + 3.8, g, { cast: false }); }
+    for (const z of [-23.6, 23.6]) { mesh(new THREE.BoxGeometry(33, 5.2, 0.16), charcoal, 0, 2.8, z, g, { cast: false }); mesh(new THREE.BoxGeometry(32, 0.07, 0.06), accent, 0, 5.46, z * 0.994, g, { cast: false }); }
+    for (let z = -20; z <= 20; z += 8) { mesh(new THREE.BoxGeometry(33.4, 0.34, 0.2), steelB, 0, 11.2, z, g, { cast: false }); for (const sx of [1, -1]) mesh(new THREE.BoxGeometry(0.3, 12, 0.3), steelB, sx * 16.6, 6, z + 4, g, { cast: false }); }
+    for (const x of [-3.4, 3.4]) mesh(new THREE.BoxGeometry(0.22, 0.08, 34), panel, x, 10.9, 2, g, { cast: false });
     const red = stdMat({ color: 0xb71c1c, roughness: 0.35, metalness: 0.4 });
     for (let i = 0; i < 4; i++) mesh(new RoundedBoxGeometry(2, 1.8, 0.8, 2, 0.05), red, -12 + i * 2.2, 0.9, -23.2, g);
     const tireM = stdMat({ color: 0x151515, roughness: 0.9 });

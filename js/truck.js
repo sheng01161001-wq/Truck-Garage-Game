@@ -102,7 +102,7 @@ function addGLB(cfg, targets, matFor) {
 export function setTruckLights(s) {
   const m = mats();
   m.head.emissiveIntensity = s.head ? 6 : 0.15;
-  m.tail.emissiveIntensity = (s.head ? 0.55 : 0.1) + (s.brake ? 1.5 : 0);
+  m.tail.emissiveIntensity = ((s.head ? 0.55 : 0.1) + (s.brake ? 1.5 : 0)) * (m.tail.userData.k || 1);
   m.indL.emissiveIntensity = s.indL ? 5 : 0.05;
   m.indR.emissiveIntensity = s.indR ? 5 : 0.05;
   m.reverse.emissiveIntensity = s.reverse ? 4 : 0;
@@ -714,13 +714,15 @@ export function buildRig(cfg, dirt = 0) {
   }
 
   // ================= v45：換成寫實卡車模型 =================
+  let chG = null, cabG = null;
+  m.tail.color.set(cfg.taillight === 'smoke' ? 0x120202 : 0x5a0000); m.tail.userData.k = cfg.taillight === 'bright' ? 1.8 : cfg.taillight === 'smoke' ? 0.75 : 1; // v59 尾燈
   let wheelbase = 3.8, frontZ = US ? 6.6 : 5.7, mirrorLocal = US ? [new THREE.Vector3(1.5, 3.4, 3.2), new THREE.Vector3(-1.5, 3.4, 3.2)] : [new THREE.Vector3(1.45, 3.3, 5.1), new THREE.Vector3(-1.45, 3.3, 5.1)];
   if (RS) {
     // 拿掉程式畫的車頭、內裝、輪子（保留車燈光、光錐、底盤燈），換上寫實模型
     for (const ch of [...tractor.children]) if (ch !== cab && !ch.userData.keep) tractor.remove(ch);
     for (const ch of [...C.children]) if (!ch.userData.keep) C.remove(ch);
     front.length = spins.length = windshield.length = wipers.length = 0;
-    ({ camLocal, mirrorLocal, frontZ, wheelbase, rimMat } = applyRealTruck({ cfg, m, base, paintMat: paint, kitPaint: paintPlain, own, geos, tractor, C, front, spins, windshield, wipers, spots, beams, screenMats, setWheel: (w) => { steeringWheel = w; } }));
+    ({ camLocal, mirrorLocal, frontZ, wheelbase, rimMat, chG, cabG } = applyRealTruck({ cfg, m, base, paintMat: paint, kitPaint: paintPlain, own, geos, tractor, C, front, spins, windshield, wipers, spots, beams, screenMats, setWheel: (w) => { steeringWheel = w; } }));
   }
 
   // ================= 拖車 =================
@@ -841,7 +843,7 @@ export function buildRig(cfg, dirt = 0) {
   return {
     tractor, cab, trailer, trailerBody: tBody, front, spins, trailerSpins: tSpins, wipers, steeringWheel, spots, windshield,
     beams, camLocal, cabInner: C, frontZ, screenMats, mirrorLocal, wheelbase, realModel: !!RS, realTrailer, paint, paintPlain, rimMat: cfg.rims === 'color' ? rimMat : null,
-    chameleon: cham, glowMat, glowLight, rainbowGlow: cfg.glow === 'rainbow',
+    chG, cabG, chameleon: cham, glowMat, glowLight, rainbowGlow: cfg.glow === 'rainbow',
     setLoaded(v) { if (load) load.visible = v; },
     redrawDirt(d) { setTruckDirt(d); if (!RS) surfaces.forEach((s) => s.redraw(d)); },
     dispose() {

@@ -13,6 +13,7 @@
 <meta name="apple-mobile-web-app-title" content="卡車改裝王">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="titlex.css">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -30,27 +31,28 @@
     <h1>卡車改裝王 <span class="x">X</span></h1>
     <!-- v50：電影海報式主選單 -->
     <nav class="tmenu">
-      <button id="startBtn" class="ti main" disabled><b>繼續遊戲</b></button>
-      <button class="ti" data-go="new"><b>開始遊戲</b></button>
-      <button class="ti" data-go="career"><b>職業生涯</b></button>
+      <button id="startBtn" class="ti main" disabled><b>開始駕駛</b></button>
+      <button class="ti" data-go="garage"><b>我的車庫</b></button>
+      <button class="ti" data-go="mods"><b>車輛改裝</b></button>
       <button class="ti" data-go="jobs"><b>貨運任務</b></button>
       <button class="ti" data-go="map"><b>世界地圖</b></button>
-      <button class="ti" data-go="garage"><b>我的卡車</b></button>
-      <button class="ti" data-go="mods"><b>車庫改裝</b></button>
       <button class="ti" data-go="fleet"><b>車隊管理</b></button>
-      <button class="ti" data-go="drive"><b>駕駛設定</b></button>
+      <button class="ti" data-go="career"><b>玩家資料</b></button>
+      <button class="ti" data-menu="ach"><b>成就系統</b></button>
       <button class="ti" data-go="settings"><b>遊戲設定</b></button>
     </nav>
     <div class="menu-row">
+      <button class="mbtn" data-go="new">新遊戲</button>
       <button class="mbtn" data-menu="tutorial">新手教學</button>
+      <button class="mbtn" data-go="drive">駕駛設定</button>
       <button class="mbtn" data-menu="money">財務</button>
       <button class="mbtn" data-menu="save">存檔</button>
-      <button class="mbtn" data-menu="ach">成就</button>
       <button class="mbtn" data-menu="help">操作說明</button>
       <a class="mbtn" href="side.html">橫向電影模式</a>
     </div>
   </div>
-  <div class="t-foot"><div id="tStats" class="t-stats"></div><div id="loadMsg" class="load">載入中…</div></div>
+  <aside id="tCard" class="t-card"></aside>
+  <div class="t-foot"><div id="loadMsg" class="load">載入中…</div><div id="tStats" class="t-stats"></div></div>
 </div>
 
 <!-- 開車畫面 -->
@@ -144,6 +146,10 @@
   <button id="gExit" class="btn-big g-exit">🚛 開出去送貨</button>
 </div>
 
+<!-- v59：透視檢修 -->
+<div id="inspPanel" class="hidden" aria-label="透視檢修"></div>
+<div id="inspCard" class="hidden" aria-label="零件資料"></div>
+
 <!-- 3D 改裝展示控制台 -->
 <div id="showroomHud" class="hidden" aria-label="3D 展示控制台">
   <div class="showroom-brand"><span class="live-dot"></span><div><b>SHOWROOM / 01</b><small>專屬重型卡車展示間</small></div></div>
@@ -157,6 +163,10 @@
     <button id="zoomIn" title="放大">＋</button>
     <button id="rotateToggle" class="active" title="切換自動旋轉">⟳ 自動旋轉</button>
     <button id="viewReset" title="重設視角">重設</button>
+    <i></i>
+    <button id="viewUnder" title="底盤視角">底盤</button>
+    <button id="bInsp" title="看底盤、引擎、管線">🔍 透視檢修</button>
+    <button id="bLight" title="切換展示間燈光">💡 燈光</button>
   </div>
   <div class="showroom-focus" aria-label="零件快速檢視">
     <span>快速檢視</span>
@@ -168,7 +178,7 @@
     <button data-focus="trailer" title="拖車與車斗">拖車</button>
     <button data-focus="overview" title="整車總覽">整車</button>
   </div>
-  <div class="showroom-tip">拖曳畫面旋轉視角　・　滾輪縮放　・　選擇改裝項目自動靠近零件</div>
+  <div class="showroom-tip">拖曳＝旋轉（上下也可以）　・　滾輪縮放　・　檢修時右鍵拖曳＝平移、點零件看說明</div>
 </div>
 
 <div id="modelError" class="hidden" role="alert"></div>
