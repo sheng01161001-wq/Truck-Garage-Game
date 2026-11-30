@@ -18,7 +18,7 @@ import { drawCluster, drawDash, drawMinimap, computeRoute, drawWorldMap, mapBoun
 import { clamp, wrapAngle } from './js/util.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v52';
+const VERSION = 'v53';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -176,7 +176,7 @@ function loadSave() {
   let s = null;
   try { s = migrateSave(JSON.parse(localStorage.getItem(SAVE_KEY))); } catch (e) { s = null; }
   const out = { coins: 500, owned: [], deliveries: 0, truck: { ...DEFAULT_TRUCK }, fleet: [], company: { name: '小棒槌物流', trucks: 1, engineLevel: 0, fuelLevel: 0, revenue: 0, expenses: 0, contracts: 0, wages: 0, maintenance: 0, fuelCost: 0, fleetLog: [], queuedCargo: null, fleetUnits: [] }, fuel: 1, damage: 0, dirt: 0.15,
-    settings: { time: 'day', weather: 'clear', quality: PHONE ? 'low' : 'high', traffic: 'normal', volume: 1, post: true, mirrors: true, fps: false, glb: true, gearbox: 'auto', steer: 'normal', shake: true, autoLights: true, air: false }, odo: 0, loan: 0, loanT: 0, ledger: [], xp: 0, garages: [], ver: SAVE_VER, ach: [], flags: {} };
+    settings: { time: 'day', weather: 'clear', quality: PHONE ? 'low' : 'high', traffic: 'normal', volume: 1, post: true, mirrors: true, fps: false, glb: true, gearbox: 'auto', steer: 'normal', shake: true, autoLights: true, air: false, ar: true }, odo: 0, loan: 0, loanT: 0, ledger: [], xp: 0, garages: [], ver: SAVE_VER, ach: [], flags: {} };
   if (s && typeof s === 'object') {
     if (Number.isFinite(s.coins) && s.coins >= 0) out.coins = Math.floor(s.coins);
     if (Array.isArray(s.owned)) out.owned = s.owned.filter((x) => typeof x === 'string');
@@ -230,7 +230,7 @@ function loadSave() {
       if (typeof s.settings.music === 'boolean') out.settings.music = s.settings.music;
       if (['auto', 'manual'].includes(s.settings.gearbox)) out.settings.gearbox = s.settings.gearbox;
       if (['low', 'normal', 'high'].includes(s.settings.steer)) out.settings.steer = s.settings.steer;
-      for (const k of ['shake', 'autoLights', 'air']) if (typeof s.settings[k] === 'boolean') out.settings[k] = s.settings[k];
+      for (const k of ['shake', 'autoLights', 'air', 'fold', 'ar']) if (typeof s.settings[k] === 'boolean') out.settings[k] = s.settings[k];
       if (['few', 'normal', 'many'].includes(s.settings.traffic)) out.settings.traffic = s.settings.traffic;
       if (Number.isFinite(s.settings.volume)) out.settings.volume = clamp(s.settings.volume, 0, 1);
       for (const k of ['post', 'mirrors', 'fps']) if (typeof s.settings[k] === 'boolean') out.settings[k] = s.settings[k];
@@ -491,7 +491,7 @@ function coupleTrailer() {
   if (S.coupled) { toast('拖車已經接好了；送到目的地的卸貨區停好就會自動卸貨', 2200); return; }
   if (!S.canCouple) { toast(S.parked && S.mission && S.mission.stage === 'pickup' ? '車頭要對齊拖車，慢慢倒車到拖車前面下方再按 F' : '附近沒有可以接的拖車', 2000); return; }
   const P = S.parked;
-  S.coupled = true; S.trailerHeading = P.h; S.x = P.x - Math.sin(S.heading) * 0.15; S.z = P.z - Math.cos(S.heading) * 0.15; S.v = 0;
+  S.coupled = true; S.trailerHeading = S.heading - wrapAngle(S.heading - P.h); S.x = P.x - Math.sin(S.heading) * 0.15; S.z = P.z - Math.cos(S.heading) * 0.15; S.v = 0;
   S.parked = null; S.canCouple = false; Snd.thud(0.35); Snd.airBrake();
   const m = S.mission;
   if (m && m.stage === 'pickup') {
@@ -686,7 +686,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'KeyJ') toggleRetarder();
 });
 window.addEventListener('keyup', (e) => { if (KEYMAP[e.code]) input[KEYMAP[e.code]] = false; });
-function releaseAll() { for (const k in input) input[k] = false; document.querySelectorAll('.tc').forEach((b) => b.classList.remove('on')); }
+function releaseAll() { for (const k in input) input[k] = false; stickReset(); document.querySelectorAll('.tc').forEach((b) => b.classList.remove('on')); }
 window.addEventListener('blur', releaseAll);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { persist(); releaseAll(); Snd.suspend(); } else Snd.resume(); });
 window.addEventListener('beforeunload', () => persist());
@@ -697,6 +697,24 @@ document.querySelectorAll('.tc').forEach((b) => {
   b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('lostpointercapture', off);
   b.addEventListener('contextmenu', (e) => e.preventDefault());
 });
+// v53：方向搖桿：手指按下的地方當中心，往左右滑多少、方向盤就轉多少
+const stickEl = $('#stick') || document.createElement('div'), stickKnob = stickEl.querySelector('i') || document.createElement('i'); // 網頁還是舊快取時不要當掉
+let stickId = null, stickX0 = 0;
+function stickReset() { stickId = null; S.stick = 0; stickKnob.style.transform = ''; stickEl.classList.remove('on'); }
+stickEl.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); e.stopPropagation(); Snd.init(); S.touchDrive = true; stickId = e.pointerId; stickEl.classList.add('on');
+  const r = stickEl.getBoundingClientRect(), cx = r.left + r.width / 2; stickX0 = Math.abs(e.clientX - cx) < r.width * 0.22 ? e.clientX : cx; // 按在旁邊＝直接往那邊轉
+  try { stickEl.setPointerCapture(e.pointerId); } catch (_) { /* 忽略 */ }
+  stickMove(e);
+});
+function stickMove(e) {
+  if (e.pointerId !== stickId) return;
+  const R = stickEl.clientWidth * 0.36, d = clamp(e.clientX - stickX0, -R, R), v = d / R;
+  S.stick = Math.abs(v) < 0.05 ? 0.0001 * (Math.sign(v) || 1) : v; stickKnob.style.transform = `translateX(${d}px)`;
+}
+stickEl.addEventListener('pointermove', stickMove);
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) stickEl.addEventListener(ev, (e) => { if (e.pointerId === stickId) stickReset(); });
+stickEl.addEventListener('contextmenu', (e) => e.preventDefault());
 // 拖曳畫面：車庫轉鏡頭、開車時環顧四周
 // v34：兩根手指捏合＝鏡頭遠近（手機平板）
 const touchPts = new Map(); let pinch0 = 0, pinchDist0 = 1;
@@ -809,6 +827,11 @@ function refreshButtons() {
   const man = save.settings.gearbox === 'manual'; document.body.classList.toggle('manual', man);
   if ($('#cGbx')) $('#cGbx').innerHTML = man ? 'M<span>手排</span>' : 'A<span>自排</span>';
 }
+// v53：右上角選單可以收起來（手機預設收起）
+function foldTop(f) { save.settings.fold = f; document.body.classList.toggle('fold', f); if ($('#bFold')) $('#bFold').innerHTML = f ? '◂<span>展開</span>' : '▸<span>收合</span>'; }
+foldTop(typeof save.settings.fold === 'boolean' ? save.settings.fold : PHONE);
+if ($('#bFold')) $('#bFold').onclick = () => { foldTop(!save.settings.fold); persist(); Snd.click(); };
+$('#minimap').onclick = () => toggleMap(true); // 點小地圖開大地圖
 $('#bGarage').onclick = () => openGarage();
 $('#bCam').onclick = () => switchCam();
 $('#bReset').onclick = () => resetTruck();
@@ -896,7 +919,7 @@ function openGarage() {
   draft = { ...save.truck }; S.pending = null; S.gAng = 0.9; S.gRadius = 11; S.gHeight = 4.2; S.gAutoRotate = true; S.gFocus = { ...SHOWROOM_FOCI.overview };
   $('#rotateToggle').classList.add('active'); $('#rotateToggle').textContent = '⟳ 自動旋轉';
   if (LOWQ) applyEnv();
-  env.setIndoor(true); setWorldVisible(false); lampT = 0; camInit = false; S.revSel = false; refreshButtons();
+  env.setIndoor(true); setWorldVisible(false); arMesh.count = 0; lampT = 0; camInit = false; S.revSel = false; refreshButtons();
   $('#garage').classList.remove('hidden'); $('#showroomHud').classList.remove('hidden'); $('#touch').classList.add('hidden'); $('#hud').classList.add('hidden'); $('#envPanel').classList.add('hidden');
   placeRig(); renderGarage(); Snd.click();
 }
@@ -1413,9 +1436,10 @@ function drive(dt) {
   S.wasStopped = stopped;
 
   // 轉向：方向盤慢慢轉，車速越快能轉的角度越小
-  const target = ((input.left ? 1 : 0) - (input.right ? 1 : 0)) * (0.6 / (1 + Math.abs(S.v) * 0.07));
+  const stickOn = S.stick !== 0 && S.stick !== undefined, sx = stickOn ? -Math.sign(S.stick) * Math.pow(Math.abs(S.stick), 1.35) : (input.left ? 1 : 0) - (input.right ? 1 : 0); // v53：搖桿推多少轉多少（中間比較細）
+  const target = sx * (0.6 / (1 + Math.abs(S.v) * 0.07));
   const sk = { low: 0.7, normal: 1, high: 1.4 }[save.settings.steer] || 1; // v38：方向盤靈敏度
-  const rate = (target === 0 ? 1.8 : 1.1) * sk;
+  const rate = (target === 0 ? 1.8 : stickOn ? 2.2 : 1.1) * sk;
   S.steer += clamp(target - S.steer, -rate * dt, rate * dt);
 
   const px = S.x, pz = S.z, ph = S.heading, pth = S.trailerHeading;
@@ -1615,7 +1639,10 @@ function updateCamera(dt) {
     if(!target || !target.visible){S.followFleetId=null;}
     else {const h=target.rotation.y, fx=Math.sin(h), fz=Math.cos(h);const want=new THREE.Vector3(target.position.x-fx*20,target.position.y+8,target.position.z-fz*20);const look=new THREE.Vector3(target.position.x+fx*7,target.position.y+2.4,target.position.z+fz*7);camPos.lerp(want,Math.min(1,dt*3.5));camLook.lerp(look,Math.min(1,dt*4));camera.position.copy(camPos);camera.lookAt(camLook);return;}
   }
-  if (!inGarage() && camera.view && camera.view.enabled) camera.clearViewOffset();
+  if (!inGarage()) { // v53：直立手機下半部是儀表和踏板，畫面整個往上移
+    const W = window.innerWidth, H = window.innerHeight, sh = S.mode === 'drive' && H > W && document.body.classList.contains('touch') ? Math.round(H * (S.cam === 2 ? 0.16 : 0.13)) : 0;
+    if (sh) { if (!camera.view || !camera.view.enabled || camera.view.offsetY !== sh || camera.view.fullWidth !== W) camera.setViewOffset(W, H, 0, sh, W, H); } else if (camera.view && camera.view.enabled) camera.clearViewOffset();
+  }
   const fx = Math.sin(S.heading), fz = Math.cos(S.heading);
   const want = new THREE.Vector3(), look = new THREE.Vector3();
   rig.windshield.forEach((w) => (w.visible = !(S.mode === 'drive' && S.cam === 2)));
@@ -1670,8 +1697,8 @@ function updateCamera(dt) {
     // 隧道附近：鏡頭比拖車頂高一點、比隧道頂低，往前看遠一點才不會被拖車擋住
     const cd = S.tunNear ? Math.min(1, S.camDist) : S.camDist; // v34：滾輪調遠近（隧道裡最多原本距離）
     const back = (S.tunNear ? 15 : S.cam === 1 ? 42 : 19) * cd, up = (S.tunNear ? 6.6 : S.cam === 1 ? 30 : 8.5) * Math.pow(cd, 0.8) * (S.tunNear ? 1 : S.camH); // v39：[ ] 調鏡頭高度
-    if (S.camYawT > 0) { if (S.gDrag) S.camYawT = 2.5; S.camYawT -= dt; if (S.camYawT < 1) S.camYaw *= Math.max(0, 1 - dt * 5); if (S.camYawT <= 0) S.camYaw = 0; } // 手指按著不會彈回；放開後慢慢轉正
-    const th = S.trailerHeading * 0.55 + S.heading * 0.45 + (S.camYawT > 0 ? S.camYaw : 0);
+    if (S.camYawT > 0) { S.camYawT -= dt; if (S.camYawT < 1) S.camYaw *= Math.max(0, 1 - dt * 5); if (S.camYawT <= 0) S.camYaw = 0; } // 手指按著不會彈回；放開後慢慢轉正
+    const th = S.heading - wrapAngle(S.heading - S.trailerHeading) * 0.55 + (S.camYawT > 0 ? S.camYaw : 0); // v53：角度要先換算成最近的差，不然差一整圈時鏡頭會跑到車頭前面
     want.set(S.x - Math.sin(th) * back + fx * 2, S.y + up, S.z - Math.cos(th) * back + fz * 2);
     if (!S.tunNear) want.y = Math.max(want.y, surfaceY(want.x, want.z) + 3); // 不要鑽進山坡
     if (S.tunNear) look.set(S.x + fx * 16, S.y + 2.2, S.z + fz * 16); else look.set(S.x + fx * 7, S.y + (S.cam === 1 ? 0 : 0.9), S.z + fz * 7); // v50：視線低一點，卡車不會被下面的儀表板擋住
@@ -1688,7 +1715,30 @@ function updateCamera(dt) {
 // ================= HUD =================
 const clusterCv = $('#cluster'), mapCv = $('#minimap');
 const cabCv = document.createElement('canvas'); cabCv.width = 520; cabCv.height = 230; if (LOWQ) { clusterCv.width = 780; clusterCv.height = 248; } // v50：駕駛室裡的儀表螢幕另外畫（下方儀表板是 clusterCv）
-let lastNav = '', lastHint = '';
+let lastNav = '', lastHint = '', lastCi = '';
+// v53：路面上的導航箭頭（畫在前方 110 公尺的路上，不會擋視線）
+const AR_N = 14, arGeo = new THREE.BufferGeometry();
+arGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1.15, 0, -1.1, 0, 0, 1.1, -1.15, 0, 0, -1.15, 0, -1.1, 0, 0, 0, 0, 0, 1.1, 1.15, 0, -1.1, 1.15, 0, 0, 0, 0, 1.1, 1.15, 0, -1.1, 0, 0, 1.1, 0, 0, 0], 3));
+const arMat = new THREE.MeshBasicMaterial({ color: 0x2fb6ff, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+const arMesh = new THREE.InstancedMesh(arGeo, arMat, AR_N); arMesh.count = 0; arMesh.frustumCulled = false; arMesh.renderOrder = 3; arMesh.userData.noAO = true; scene.add(arMesh);
+const _am = new THREE.Matrix4(), _aq = new THREE.Quaternion(), _ae = new THREE.Euler(0, 0, 0, 'YXZ'), _as = new THREE.Vector3(1, 1, 1), _ap = new THREE.Vector3();
+function updateRouteArrows() {
+  const P = S.route && S.mission && save.settings.ar !== false && !S.followFleetId ? S.route.pts : null;
+  if (!P || P.length < 2 || S.route.len < 14) { arMesh.count = 0; return; }
+  let n = 0, next = 9, acc = 0; const total = S.route.len, slide = (S.time * 5) % 8; next += slide - 8 < 0 ? slide : 0;
+  for (let i = 0; i < P.length - 1 && n < AR_N; i++) {
+    const a = P[i], b = P[i + 1], L2 = Math.hypot(b.x - a.x, b.z - a.z); if (L2 < 0.01) continue;
+    const ux = (b.x - a.x) / L2, uz = (b.z - a.z) / L2, hd = Math.atan2(ux, uz);
+    while (next <= acc + L2 && n < AR_N) {
+      const t = next - acc, off = Math.min(3.5, Math.max(0, (total - next - 14) * 0.25)), x = a.x + ux * t - uz * off, z = a.z + uz * t + ux * off; // 靠右邊車道
+      const y = groundAt(x, z, S.y), y2 = groundAt(x + ux * 2, z + uz * 2, S.y);
+      if (Math.abs(y - S.y) < 12) { _ae.set(-Math.atan2(y2 - y, 2), hd, 0); _aq.setFromEuler(_ae); _am.compose(_ap.set(x, y + 0.12, z), _aq, _as); arMesh.setMatrixAt(n++, _am); }
+      next += 8;
+    }
+    acc += L2; if (acc > 125) break;
+  }
+  arMesh.count = n; arMesh.instanceMatrix.needsUpdate = true;
+}
 let lastMission = '', hudT = 0;
 // v41：沿著導航路線找下一個轉彎（方向改變超過 30 度）
 function navInfo(route) {
@@ -1738,7 +1788,12 @@ function updateHud(dt) {
     fuel: save.fuel, temp: S.temp, damage: save.damage, indL: S.ind === 'L' || S.ind === 'H', indR: S.ind === 'R' || S.ind === 'H', blink: S.blink,
     lights: S.lights, wipers: S.wipers, brake: input.down || S.handbrake, engineWarn: save.damage > 0.6 || save.fuel <= 0 || !S.engineOn, tons: Math.round(9 + (S.coupled ? (TRAILER_PHYS[curTrailer()] || TRAILER_PHYS.box).empty + tons : 0)), retarder: S.retarder,
   };
-  if (S.cam === 2) drawCluster(cabCv, dash); else drawDash(clusterCv, dash);
+  if (S.cam === 2) {
+    drawCluster(cabCv, dash);
+    const ci = $('#cabInfo') && `${Math.round(dash.kmh)}|${dash.gear}|${dash.speedLimit}`;
+    if (ci && ci !== lastCi) { lastCi = ci; $('#ciSpd').textContent = Math.round(dash.kmh); $('#ciGear').textContent = dash.gear; $('#ciLim').textContent = dash.speedLimit; $('#cabInfo').classList.toggle('over', dash.kmh > dash.speedLimit + 1); }
+  } else drawDash(clusterCv, dash);
+  updateRouteArrows();
   drawMinimap(mapCv, { navText: S.mission ? S.navText : '', x: S.x, z: S.z, heading: S.heading, route: S.route, target: m ? missionTarget() : null, time: S.time, night: env.state.night > 0.5, cars: traffic.positions(), incidents: traffic.incidents(), selectedFleet: S.followFleetId ? traffic.fleetObject(S.followFleetId)?.position : null });
 }
 
@@ -2119,7 +2174,8 @@ function renderMenu() {
       <div class="opts" style="margin-bottom:8px">${DEPOTS.map((d, i) => (save.garages || []).includes(i) ? `<button class="opt sel" disabled>✅ ${d.emoji} ${d.name}</button>` : `<button class="opt" data-act="garage-${i}">${d.emoji} ${d.name}</button>`).join('')}</div>
       <div class="unlock"><b>等級解鎖：</b>${Object.entries(CAT_LEVEL).map(([c, l]) => `${L.lv >= l ? '✅' : '🔒'} 等級 ${l}「${c}」`).join('　')}<br>送貨經驗值：基本 60 ＋ 運費 ÷ 8 ＋ 每顆星 25（危險品、重型機械再加 60）</div>`;
   } else if (menuTab === 'drive') {
-    h += `<div class="set-row"><span>氣壓煞車（真實：連續踩煞車氣會不夠，要等）</span><div class="opts">${opt('air', true, '開')}${opt('air', false, '關（簡單）')}</div></div>
+    h += `<div class="set-row"><span>路面導航箭頭</span><div class="opts">${opt('ar', true, '開')}${opt('ar', false, '關')}</div></div>
+      <div class="set-row"><span>氣壓煞車（真實：連續踩煞車氣會不夠，要等）</span><div class="opts">${opt('air', true, '開')}${opt('air', false, '關（簡單）')}</div></div>
       <div class="set-row"><span>變速箱（R 切換）</span><div class="opts">${opt('gearbox', 'auto', '自排')}${opt('gearbox', 'manual', '手排')}</div></div>
       <div class="set-row"><span>方向盤靈敏度</span><div class="opts">${opt('steer', 'low', '慢（穩）')}${opt('steer', 'normal', '標準')}${opt('steer', 'high', '快（靈活）')}</div></div>
       <div class="set-row"><span>鏡頭震動（高速、碰撞）</span><div class="opts">${opt('shake', true, '開')}${opt('shake', false, '關')}</div></div>

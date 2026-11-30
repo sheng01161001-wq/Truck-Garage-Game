@@ -73,24 +73,26 @@
     <button id="bMap" class="tbtn">🗺<span>地圖</span></button>
     <button id="bSound" class="tbtn">🔊<span>聲音</span></button>
     <button id="bMenu" class="tbtn">☰<span>選單</span></button>
+    <button id="bFold" class="tbtn">▸<span>收合</span></button>
   </div>
+  <div id="cabInfo"><b id="ciSpd">0</b><small>km/h</small><span id="ciGear">N</span><em id="ciLim">50</em></div>
   <canvas id="minimap" width="220" height="220"></canvas>
   <div id="controls">
     <button id="cRev" class="cbtn"><b>R</b><span>倒車</span></button>
-    <button id="cL" class="cbtn sec">◀︎<span>左方向燈</span></button>
+    <button id="cL" class="cbtn">◀︎<span>左方向燈</span></button>
     <button id="cLights" class="cbtn">💡<span>大燈</span></button>
-    <button id="cWipers" class="cbtn sec">〰<span>雨刷</span></button>
+    <button id="cWipers" class="cbtn">〰<span>雨刷</span></button>
     <button id="cH" class="cbtn sec">⚠︎<span>警示燈</span></button>
-    <button id="cHorn" class="cbtn sec">📯<span>喇叭</span></button>
+    <button id="cHorn" class="cbtn">📯<span>喇叭</span></button>
     <button id="cRet" class="cbtn sec on">🛑<span>排氣煞車</span></button>
     <button id="cEngine" class="cbtn sec on">🔑<span>引擎</span></button>
     <button id="cCruise" class="cbtn sec">🚀<span>定速</span></button>
-    <button id="cPark" class="cbtn sec">🅿<span>手煞車</span></button>
+    <button id="cPark" class="cbtn">🅿<span>手煞車</span></button>
     <button id="cCouple" class="cbtn">🔗<span>接拖車</span></button>
     <button id="cGbx" class="cbtn sec">A<span>自排</span></button>
     <button id="cDown" class="cbtn gbx-m">－<span>降檔</span></button>
     <button id="cUp" class="cbtn gbx-m">＋<span>升檔</span></button>
-    <button id="cR" class="cbtn sec">▶︎<span>右方向燈</span></button>
+    <button id="cR" class="cbtn">▶︎<span>右方向燈</span></button>
     <button id="cMore" class="cbtn">⋯<span>更多</span></button>
   </div>
   <canvas id="cluster" width="1040" height="330"></canvas>
@@ -121,8 +123,7 @@
 <!-- 觸控按鈕 -->
 <div id="touch" class="hidden">
   <div class="tleft">
-    <button class="tc" data-k="left">◀︎</button>
-    <button class="tc" data-k="right">▶︎</button>
+    <div id="stick" aria-label="方向搖桿"><span>◀︎</span><i></i><span>▶︎</span></div>
   </div>
   <div class="tright">
     <button class="tc brake" data-k="down">煞車</button>
