@@ -23,6 +23,23 @@ export function installCascade() {
 ` + src.slice(b);
 }
 
+// v58：空氣感：遠處用指數霧、越高越薄、朝太陽那邊偏太陽色（只有 HIGH／ULTRA）
+export function installAtmosphere() {
+  const k = 'fog_fragment'; if (THREE.ShaderChunk[k].includes('ATMOS')) return;
+  const src = THREE.ShaderChunk[k];
+  THREE.ShaderChunk[k] = `#if defined( USE_FOG ) && ( defined( STANDARD ) || defined( LAMBERT ) ) && ! defined( FOG_EXP2 ) && NUM_DIR_LIGHTS > 0 // ATMOS
+	{
+		vec3 aV = - vViewPosition, aUp = ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz;
+		float aH = max( cameraPosition.y + dot( aV, aUp ), 0.0 ), aD = max( vFogDepth - fogNear * 0.6, 0.0 );
+		float aF = ( 1.0 - exp( - pow( aD / ( fogFar * 0.68 ), 1.25 ) ) ) * mix( 1.0, exp( - aH / 520.0 ), 0.55 );
+		float aS = pow( max( dot( normalize( aV ), directionalLights[ 0 ].direction ), 0.0 ), 6.0 );
+		vec3 aC = mix( fogColor, fogColor * 0.35 + directionalLights[ 0 ].color * 0.32, aS * 0.6 );
+		gl_FragColor.rgb = mix( gl_FragColor.rgb, aC, clamp( aF, 0.0, 1.0 ) );
+	}
+#else
+` + src + `
+#endif`;
+}
 export const QUALITY = {
   ultra: { pr: 2, shadow: 4096, ssao: true, ssaoSamples: 16, ssaoBlend: 0.75, bloom: true, dof: true, msaa: 4, postPR: 2, label: 'ULTRA' },
   high: { pr: 2, shadow: 2048, ssao: true, ssaoSamples: 12, ssaoBlend: 0.6, bloom: true, dof: false, msaa: 4, postPR: 1.5, label: 'HIGH' },

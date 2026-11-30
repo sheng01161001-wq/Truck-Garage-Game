@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { MODELS } from './modelLoader.js';
 import { withAO, upgradePaint, interiorTint, contactShadow, PAINT_NAME } from './truckMaterials.js';
+import { addCabDetail, cabMaterial } from './cabDetail.js';
 import { KIT_ON, KIT_ON_CAB, SIDE_COLORS, AMBIENT_COLORS, rimMaterial } from './truckCustomization.js';
 
 // 模型座標：車頭 +Z、左 +X、輪胎半徑 0.52。off＝整台往前移多少，讓牽引座對到拖車大栓（遊戲原點）、拖車轉彎不會撞到車頭
@@ -32,6 +33,7 @@ export function applyRealTruck(x) {
     if (n === 'Screens') return x.screenMats[part];
     if (rim && (n === 'Rim' || n === 'Rim_Alu')) return rim;
     if (tank && n === 'Alu') return tank;
+    cabMaterial(mt);
     if (!tints.has(n)) { const t = interiorTint(mt, cfg.interior); if (t) own.push(t); tints.set(n, t); }
     return tints.get(n) || mt;
   };
@@ -71,6 +73,7 @@ export function applyRealTruck(x) {
     strip(hw * 1.8, 0.012, 0.012, 0, dy - 0.3, dz - 0.06); for (const s of [1, -1]) strip(0.012, 0.012, 0.8, s * (hw - 0.03), dy - 0.06, dz - 0.55);
     if (x.spots.length > 1) { const l = new THREE.PointLight(amb, 0.7, 2.2, 1.6); l.position.set(0, dy - 0.2, dz - 0.5); cabG.add(l); }
   }
+  x.geos.push(...addCabDetail(cabG, key, sp));
   // 大燈光移到模型的大燈
   const [hx, hy, hz] = sp.head;
   x.spots.forEach((s, i) => { const sx = x.spots.length === 1 ? 0 : i ? -1 : 1; s.position.set(sx * hx, hy, hz + off + 0.08); s.target.position.set(sx * 1.5, 0, hz + off + 30); });

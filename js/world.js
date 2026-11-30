@@ -1,5 +1,6 @@
 // 地圖：山景地形、道路、城市、港口、工地、農場、加油站、路燈、紅綠燈、室內改裝廠
 import * as THREE from 'three';
+import { WET } from './wetroad.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, makeNoise, clamp, canvasTex, FONT } from './util.js';
@@ -97,7 +98,7 @@ export function setWet(w) {
     o.mat.roughness = w ? o.wet : o.dry;
     o.mat.color.copy(w ? o.wetColor : o.dryColor);
   }
-  puddles.forEach((p) => (p.visible = w));
+  puddles.forEach((p) => (p.visible = w && !(REAL && WET.on))); // v58：HIGH 的積水畫在路面材質裡，有真的反射
 }
 export function setNight(level) {
   for (const o of nightMats) o.mat.emissiveIntensity = o.on * level;
@@ -135,7 +136,7 @@ export function updateTrafficLights(t) {
   }
 }
 
-const puddles = [];
+const puddles = []; let REAL = false;
 
 // v30：下雪時朝上的面（地面、屋頂、樹頂、山坡）慢慢變白；路面只積一點點
 const SNOW = { value: 0 };
@@ -183,6 +184,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
   }
   tg.setAttribute('color', new THREE.BufferAttribute(cols, 3)); tg.computeVertexNormals();
   const terrainMat = stdMat({ vertexColors: true, roughness: 0.95 });
+  REAL = !!real;
   if (real) groundTex(terrainMat, 'hill', addSnow);
   mesh(tg, terrainMat, 0, 0, 0, root, { cast: false });
 

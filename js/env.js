@@ -1,6 +1,6 @@
 // 天空、時間（白天／黃昏／晚上／自動日夜循環）、天氣（晴／雨／霧／雪）、雨滴、雪花
 import * as THREE from 'three';
-import { installCascade } from './graphics.js';
+import { installCascade, installAtmosphere } from './graphics.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { rng } from './util.js';
 
@@ -13,6 +13,7 @@ const TIMES = {
 
 export function createEnv(renderer, scene, noHdr = false, far = false) {
   const sky = new Sky(); sky.scale.setScalar(2000); sky.renderOrder = -2; scene.add(sky);
+  const skyK = { value: 1 }; if (far) { sky.material.uniforms.uSkyK = skyK; sky.material.fragmentShader = sky.material.fragmentShader.replace('void main() {', 'uniform float uSkyK; void main() {').replace('vec4( retColor, 1.0 )', 'vec4( pow( max( retColor, vec3( 0.0 ) ), vec3( mix( 1.0, 2.2, uSkyK ) ) ) * mix( 1.0, 0.75, uSkyK ), 1.0 )'); } // v58：晴天的天空藍一點，雲才看得出來
   const envScene = new THREE.Scene(); const envSky = new Sky(); envSky.scale.setScalar(2000); envScene.add(envSky);
   const pmrem = new THREE.PMREMGenerator(renderer);
   let envRT = null;
@@ -40,10 +41,33 @@ export function createEnv(renderer, scene, noHdr = false, far = false) {
   // v57：HIGH／ULTRA 第二層陰影：涵蓋 520 公尺，每 6 格更新一次
   let sun2 = null, farTick = 0;
   if (far) {
-    installCascade(); Object.assign(sun.shadow.camera, { left: -46, right: 46, top: 46, bottom: -46 });
+    installCascade(); installAtmosphere(); Object.assign(sun.shadow.camera, { left: -46, right: 46, top: 46, bottom: -46 });
     sun2 = new THREE.DirectionalLight(0xffffff, 1); sun2.castShadow = true; sun2.shadow.mapSize.set(2048, 2048);
     Object.assign(sun2.shadow.camera, { left: -260, right: 260, top: 260, bottom: -260, near: 1, far: 900 }); sun2.shadow.bias = -0.0006; sun2.shadow.normalBias = 0.35; sun2.shadow.autoUpdate = false; sun2.shadow.needsUpdate = true;
     scene.add(sun2, sun2.target);
+  }
+  // v58：會飄的雲（晴天白天、日出；HIGH／ULTRA）
+  let clouds = null;
+  if (far) {
+    clouds = new THREE.Mesh(new THREE.SphereGeometry(900, 40, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), new THREE.ShaderMaterial({
+      side: THREE.BackSide, transparent: true, depthWrite: false, fog: false, uniforms: { uT: { value: 0 }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uCol: { value: new THREE.Color() }, uShade: { value: new THREE.Color() }, uK: { value: 1 } },
+      vertexShader: 'varying vec3 vD; void main() { vD = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }',
+      fragmentShader: `varying vec3 vD; uniform float uT; uniform vec3 uSun; uniform vec3 uCol; uniform vec3 uShade; uniform float uK;
+        float h(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+        float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+        float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 6; i++) { s += a * n(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 3.1; a *= 0.5; } return s; }
+        void main() {
+          vec3 d = normalize(vD); if (d.y < 0.015) discard;
+          vec2 p = d.xz / (d.y + 0.16) * 1.5 + vec2(uT * 0.006, uT * 0.0025);
+          float big = fbm(p * 0.55 + 20.0), c = fbm(p + big * 0.6), den = smoothstep(0.545, 0.79, c * 0.75 + big * 0.42);
+          if (den < 0.004) discard;
+          float c2 = fbm(p + big * 0.6 + normalize(uSun.xz + 1e-4) * 0.16), lit = clamp(0.62 + (c - c2) * 2.6 - den * 0.28, 0.0, 1.0);
+          vec3 col = mix(uShade, uCol, lit) + uCol * pow(max(dot(d, uSun), 0.0), 20.0) * (1.0 - den) * 0.4;
+          gl_FragColor = vec4(col, den * smoothstep(0.015, 0.16, d.y) * 0.94 * uK);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }` }));
+    clouds.renderOrder = -1; clouds.frustumCulled = false; clouds.userData.noAO = true; scene.add(clouds);
   }
   // 影子跟著車走時對齊到陰影格子，邊緣才不會一直閃
   const _sr = new THREE.Vector3(), _su = new THREE.Vector3(), _sp = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
@@ -150,6 +174,8 @@ export function createEnv(renderer, scene, noHdr = false, far = false) {
     stars.visible = nightish && !rainy && !foggy && !snowy;
     moon.visible = nightish && !rainy && !foggy && !snowy;
     moon.position.copy(lightDir).multiplyScalar(2400);
+    const sk = weather === 'clear' && time === 'day' ? 1 : weather === 'clear' && time === 'dawn' ? 0.6 : 0; state.skyTo = sk; state.cloudTo = sk > 0 ? 1 : 0; if (!mix) { skyK.value = sk; if (clouds) clouds.material.uniforms.uK.value = state.cloudTo; } // 自動日夜循環時慢慢變，不要一下子跳
+    if (clouds) { clouds.material.uniforms.uSun.value.copy(sunDir); clouds.material.uniforms.uCol.value.set(P.sunColor).lerp(new THREE.Color(0xffffff), 0.55).multiplyScalar(time === 'dawn' ? 1.1 : 1.5); clouds.material.uniforms.uShade.value.set(P.hemiSky).lerp(new THREE.Color(0x9aa4b0), 0.5).multiplyScalar(0.55); }
     rain.visible = rainy; snow.visible = snowy; rain.material.opacity = storm ? 0.62 : 0.45;
     state.night = Math.min(1, P.night * (rainy || snowy ? 1.2 : 1));
     state.wet = rainy; state.snow = snowy; state.storm = thunder;
@@ -177,6 +203,7 @@ export function createEnv(renderer, scene, noHdr = false, far = false) {
 
   // covered＝鏡頭在隧道裡：天空光變暗、不下雨
   function update(dt, focus, cam, covered = false) {
+    if (clouds) { const u = clouds.material.uniforms, f = Math.min(1, dt * 0.5); u.uT.value += dt; skyK.value += ((state.skyTo || 0) - skyK.value) * f; u.uK.value += ((state.cloudTo || 0) - u.uK.value) * f; clouds.visible = u.uK.value > 0.01 && !state.indoor; clouds.position.copy(cam); }
     snapTo(sun, focus, 200);
     if (sun2) { if (farTick++ % 6 === 0) { snapTo(sun2, focus, 450); sun2.shadow.needsUpdate = true; } }
     const c0 = state.cov || 0;

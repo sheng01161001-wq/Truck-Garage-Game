@@ -1,6 +1,7 @@
 // v57 寫實地表（電腦 HIGH／ULTRA）：草地、泥草、林地、岩石四種實拍貼圖，依坡度、高度、雜訊混合；路面輪胎痕；路面裂縫補丁油漬
 import * as THREE from 'three';
 import { canvasTex, rng } from './util.js';
+import { WET_PARS, WET_COLOR, WET_ROUGH, WET_NORMAL, WET_OUT, wetUniforms } from './wetroad.js';
 
 const LAYERS = ['Grass007', 'Ground037', 'Ground068', 'Rock030'], DIR = 'public/assets/environment/';
 let sets = null;
@@ -16,8 +17,8 @@ export function terrainReady() {
   const put = (img, tex, i) => { c.setTransform(1, 0, 0, -1, 0, size); c.drawImage(img, 0, 0, size, size); tex.image.data.set(c.getImageData(0, 0, size, size).data, i * size * size * 4); };
   const load = (u) => new THREE.ImageLoader().loadAsync(u);
   sets.p = Promise.all(LAYERS.flatMap((n, i) => [load(`${DIR}${n}/Color.jpg`).then((im) => put(im, sets.col, i)), load(`${DIR}${n}/NormalGL.jpg`).then((im) => put(im, sets.nor, i))]))
-    .then(() => { sets.col.needsUpdate = sets.nor.needsUpdate = true; return true; }).catch((e) => { console.error('地表貼圖載入失敗', e); sets.fail.value = 1; return false; });
-  sets.fail = { value: 0 };
+    .then(() => { sets.col.needsUpdate = sets.nor.needsUpdate = true; sets.fail.value = 0; return true; }).catch((e) => { console.error('地表貼圖載入失敗', e); return false; });
+  sets.fail = { value: 1 }; // 還沒下載完先用純色（v57 網路慢時地面會全黑）
   return sets.p;
 }
 const NOISE = `
@@ -70,13 +71,17 @@ export function terrainMat(mat, mode, addSnow) {
 export function roadWear(mat, w, addSnow) {
   const snowAmt = mat.userData.snowK ? mat.userData.snowK.value : 0.35; delete mat.userData.snowK;
   mat.onBeforeCompile = (sh) => {
+    wetUniforms(sh);
     sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vTW;\nvoid main() {').replace('#include <project_vertex>', '#include <project_vertex>\n  vTW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vTW;\n${NOISE}\nfloat tTrack;\nfloat tMac;\nvoid main() {`)
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vTW;\n${NOISE}\n${WET_PARS}float tTrack;\nfloat tMac;\nvoid main() {`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       { vec2 P = vTW.xz; tMac = tFbm(P / 9.0) * 0.6 + tFbm(P / 2.1) * 0.4; tTrack = 0.0;
         ${w ? `float xm = (vMapUv.x - 0.5) * ${w.toFixed(1)}; float ax = abs(abs(xm) - 3.5); /* 車道中心在 ±1.75、±5.25 */ float lane = abs(ax - 1.75); tTrack = exp(-pow((lane - 0.85) / 0.3, 2.0)) * (0.55 + tFbm(vec2(xm, P.x + P.y) / 6.0) * 0.6);` : ''}
-        diffuseColor.rgb *= (0.8 + tMac * 0.42) * (1.0 - tTrack * 0.2); }`)
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n      roughnessFactor = clamp(roughnessFactor * (1.0 - tTrack * 0.16) * (0.9 + tMac * 0.2), 0.04, 1.0);');
+        diffuseColor.rgb *= (0.8 + tMac * 0.42) * (1.0 - tTrack * 0.2);
+        ${WET_COLOR} }`)
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n      roughnessFactor = clamp(roughnessFactor * (1.0 - tTrack * 0.16) * (0.9 + tMac * 0.2), 0.04, 1.0);\n      ' + WET_ROUGH)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + WET_NORMAL)
+      .replace('#include <opaque_fragment>', WET_OUT + '\n#include <opaque_fragment>');
   };
   addSnow(mat, snowAmt); mat.customProgramCacheKey = () => 'roadwear-' + w; mat.needsUpdate = true;
   return mat;

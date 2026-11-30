@@ -9,6 +9,8 @@ import { loadTruckModels, status as MODEL_STATUS, failedModels, allModelsOk } fr
 import { loadEnv, envFailed, envStatus } from './js/envLoader.js';
 import { updateTrees } from './js/trees.js';
 import { updateGrass } from './js/grass.js';
+import { createWetReflection, WET } from './js/wetroad.js';
+import { setCabDetail } from './js/cabDetail.js';
 import { terrainReady } from './js/terrain.js';
 import { texturesReady } from './js/textures.js';
 import { updateScenery } from './js/scenery.js';
@@ -20,7 +22,7 @@ import { drawCluster, drawDash, drawMinimap, computeRoute, drawWorldMap, mapBoun
 import { clamp, wrapAngle } from './js/util.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v57';
+const VERSION = 'v58';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -307,7 +309,8 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 3000); camera.layers.enable(1); // 第 1 層＝立體草，後照鏡不畫
 if (GPU.soft) renderer.setPixelRatio(0.5); // 沒有顯示卡：解析度減半
 const env = createEnv(renderer, scene, LOWQ, HIGH); setTruckLow(LOWQ);
-setupShadows(env.sun, GQ);
+setupShadows(env.sun, GQ); setCabDetail(HIGH);
+const wetRefl = HIGH && save.settings.post !== false ? createWetReflection(renderer, scene, ULTRA) : null; // v58：雨天路面反射
 // v47：場景模型（建築、工業、街道、樹木）先載好再蓋世界；載不到的那包會用程式畫的簡單場景，並在開始前明確告訴玩家
 await loadEnv({ onProgress: (k) => { $('#loadMsg').textContent = `載入寫實場景 ${Math.round(k * 100)}%`; } }).catch((e) => console.error('場景素材載入失敗', e));
 await new Promise((r) => setTimeout(r, 30)); // 讓「載入」文字先畫出來
@@ -1845,7 +1848,7 @@ const baseFov = () => { if (inGarage() && window.innerHeight < 620 && window.inn
 
 // ================= v24：畫面後製（高畫質才開）：環境光遮蔽（角落陰影）、發光、邊緣平滑 =================
 let post = null, postP = null;
-if (save.settings.post !== false) postP = createPost(renderer, scene, camera, GQ).then((p) => { post = p; }).catch((e) => console.error('後製效果載入失敗，用一般畫面：', e));
+if (save.settings.post !== false) postP = createPost(renderer, scene, camera, GQ).then((p) => { post = p; }).catch((e) => { console.error('後製效果載入失敗，用一般畫面：', e); WET.on = false; applyEnv(); });
 // 數位後照鏡（駕駛座視角才顯示）：畫面左右上方各一個小畫面
 // 0、1＝主後照鏡；2、3＝下面的廣角鏡（看得比較寬、比較近，低畫質不畫）
 const MIRROR_N = LOWQ ? 2 : 4;
@@ -1882,6 +1885,7 @@ function renderMirrors() {
   const auto = renderer.autoClear, shadowAuto = renderer.shadowMap.autoUpdate;
   renderer.shadowMap.autoUpdate = false; // 後照鏡不用重算陰影
   const fx2 = -Math.sin(S.trailerHeading), fz2 = -Math.cos(S.trailerHeading); // 往後看（沿著拖車）
+  const wetLive = WET.live.value; WET.live.value = 0; // 倒影只對主鏡頭有效
   mirrorCams.forEach((cam, i) => {
     const wide = i > 1, ev = wide ? every * 2 : every; // 廣角鏡更新得慢一點，比較省
     if ((mirrorTick + i) % ev !== 0 && mirrorReady[i]) return;
@@ -1895,6 +1899,7 @@ function renderMirrors() {
     renderer.setRenderTarget(mirrorRTs[i]); renderer.autoClear = true; renderer.render(scene, cam);
     mirrorReady[i] = true;
   });
+  WET.live.value = wetLive;
   renderer.setRenderTarget(null);
   renderer.autoClear = false; renderer.setScissorTest(true);
   mirrorCams.forEach((cam, i) => {
@@ -2066,6 +2071,7 @@ function frame(dt) {
     if (S.time > 8) post.slow = post.slow * 0.99 + (dt > 0.03 ? 1 : 0) * 0.01; // 開始玩 8 秒後才算，載入時的卡頓不算
     if (post.slow > 0.75 && post.gtao && post.gtao.enabled) { post.gtao.enabled = false; console.info('畫面太慢，關掉環境光遮蔽'); }
     updatePost(post, { night: env.state.night, focusDist: camera.position.distanceTo(focus), cabView: S.cam === 2 || inGarage() });
+    if (wetRefl) wetRefl.update(camera, dt, env.state.wet && !inGarage(), env.state.wet, !inGarage() && camera.position.y > 0.3 && camera.position.y < 60 && inCity(camera.position.x, camera.position.z));
     post.composer.render(dt);
   } else renderer.render(scene, camera);
   renderMirrors();
