@@ -26,33 +26,31 @@
 <!-- 開始畫面 -->
 <div id="title">
   <div class="title-box">
-    <div class="t-kicker">TRUCK GARAGE X · ULTRA REALISTIC TAIWAN TRUCK SIMULATOR</div>
+    <div class="t-kicker">TRUCK GARAGE</div>
     <h1>卡車改裝王 <span class="x">X</span></h1>
-    <p class="sub">台灣道路重型卡車模擬：接單運貨、經營車隊、打造你的專屬座駕。</p>
-    <div id="tStats" class="t-stats"></div>
-    <!-- v33：主選單（9 項） -->
+    <!-- v50：電影海報式主選單 -->
     <nav class="tmenu">
-      <button id="startBtn" class="ti main" disabled><b>▶ 繼續遊戲</b><small>從上次的進度接著開</small></button>
-      <button class="ti" data-go="new"><b>🚚 開始遊戲</b><small>開新的運輸生涯</small></button>
-      <button class="ti" data-go="career"><b>🎖 職業生涯</b><small>等級、經驗、駕駛紀錄</small></button>
-      <button class="ti" data-go="jobs"><b>📋 貨運任務</b><small>貨運市場挑貨物接單</small></button>
-      <button class="ti" data-go="map"><b>🗺 世界地圖</b><small>台灣路網、物流中心</small></button>
-      <button class="ti" data-go="garage"><b>🚛 我的卡車</b><small>買車、賣車、換車</small></button>
-      <button class="ti" data-go="mods"><b>🔧 車庫改裝</b><small>烤漆、零件、引擎</small></button>
-      <button class="ti" data-go="fleet"><b>🏢 車隊管理</b><small>雇司機、派遣、倉庫</small></button>
-      <button class="ti" data-go="drive"><b>🕹 駕駛設定</b><small>變速箱、轉向、鏡頭</small></button>
-      <button class="ti" data-go="settings"><b>⚙️ 遊戲設定</b><small>畫質、聲音、存檔</small></button>
+      <button id="startBtn" class="ti main" disabled><b>繼續遊戲</b></button>
+      <button class="ti" data-go="new"><b>開始遊戲</b></button>
+      <button class="ti" data-go="career"><b>職業生涯</b></button>
+      <button class="ti" data-go="jobs"><b>貨運任務</b></button>
+      <button class="ti" data-go="map"><b>世界地圖</b></button>
+      <button class="ti" data-go="garage"><b>我的卡車</b></button>
+      <button class="ti" data-go="mods"><b>車庫改裝</b></button>
+      <button class="ti" data-go="fleet"><b>車隊管理</b></button>
+      <button class="ti" data-go="drive"><b>駕駛設定</b></button>
+      <button class="ti" data-go="settings"><b>遊戲設定</b></button>
     </nav>
     <div class="menu-row">
-      <button class="mbtn" data-menu="tutorial">🎓 新手教學</button>
-      <button class="mbtn" data-menu="money">💰 財務</button>
-      <button class="mbtn" data-menu="save">💾 存檔</button>
-      <button class="mbtn" data-menu="ach">🏅 成就</button>
-      <button class="mbtn" data-menu="help">⌨️ 操作說明</button>
-      <a class="mbtn" href="side.html" style="text-decoration:none">🎬 橫向電影模式</a>
+      <button class="mbtn" data-menu="tutorial">新手教學</button>
+      <button class="mbtn" data-menu="money">財務</button>
+      <button class="mbtn" data-menu="save">存檔</button>
+      <button class="mbtn" data-menu="ach">成就</button>
+      <button class="mbtn" data-menu="help">操作說明</button>
+      <a class="mbtn" href="side.html">橫向電影模式</a>
     </div>
-    <div id="loadMsg" class="load">載入中…</div>
   </div>
+  <div class="t-foot"><div id="tStats" class="t-stats"></div><div id="loadMsg" class="load">載入中…</div></div>
 </div>
 
 <!-- 開車畫面 -->
@@ -60,10 +58,12 @@
   <div class="top-left">
     <div id="coins" class="chip" title="金幣">💰 <span id="coinNum">0</span></div>
   </div>
-  <div id="mission">
-    <div id="navArrow">➤</div>
-    <div id="missionText"></div>
+  <!-- v50：上方綠色路牌導航＋提示、左下任務卡 -->
+  <div id="navBox">
+    <div id="navSign"><div id="navArrow">➤</div><div id="navText"></div></div>
+    <div id="hintBar" class="hidden"></div>
   </div>
+  <div id="mission"><div id="missionText"></div></div>
   <div class="top-right">
     <button id="bJobs" class="tbtn">📋<span>接單</span></button>
     <button id="bGarage" class="tbtn">🔧<span>改裝廠</span></button>
@@ -91,7 +91,7 @@
     <button id="cUp" class="cbtn gbx-m">＋<span>升檔</span></button>
     <button id="cR" class="cbtn">▶<span>方向燈</span></button>
   </div>
-  <canvas id="cluster" width="520" height="230"></canvas>
+  <canvas id="cluster" width="1040" height="330"></canvas>
 </div>
 
 <!-- v31：選單（成就、設定、存檔）、新手教學提示 -->

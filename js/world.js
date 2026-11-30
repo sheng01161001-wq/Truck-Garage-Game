@@ -804,7 +804,7 @@ export function buildWorld(scene, quality) {
     const by = { z: [], x: [] };
     for (const cx of LIGHT_LINES) for (const cz of LIGHT_LINES) for (const [dx, dz, ry, axis] of [[-8.5, -8.5, 0, 'z'], [8.5, 8.5, Math.PI, 'z'], [-8.5, 8.5, Math.PI / 2, 'x'], [8.5, -8.5, -Math.PI / 2, 'x']]) by[axis].push({ x: cx + dx, z: cz + dz, ry });
     scatter(root, 'signal', [...by.z, ...by.x], { only: ['VC', 'PED', 'ROADNAME'], far: 420 });
-    for (const axis of ['z', 'x']) scatter(root, 'signal', by[axis], { only: ['LR', 'LY', 'LG'], override: { LR: tlMats[axis].r, LY: tlMats[axis].y, LG: tlMats[axis].g }, cast: false });
+    for (const axis of ['z', 'x']) scatter(root, 'signal', by[axis], { only: ['LR', 'LY', 'LG'], override: { LR: tlMats[axis].g, LY: tlMats[axis].y, LG: tlMats[axis].r } /* 台灣橫式：從駕駛看紅燈在左 */, cast: false });
   } else for (const cx of LIGHT_LINES) for (const cz of LIGHT_LINES) {
     for (const [dx, dz, ry, axis] of [[-8.5, -8.5, 0, 'z'], [8.5, 8.5, Math.PI, 'z'], [-8.5, 8.5, Math.PI / 2, 'x'], [8.5, -8.5, -Math.PI / 2, 'x']]) {
       const g = new THREE.Group(); g.position.set(cx + dx, 0, cz + dz); g.rotation.y = ry; root.add(g);

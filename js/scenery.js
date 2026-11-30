@@ -85,7 +85,7 @@ const label = (w, h, bg, fg, text) => canvasTex(w, h, (c) => {
   const s = h * 0.62; c.font = `900 ${s}px ${FONT}`; const tw = c.measureText(text).width; if (tw > w * 0.92) c.font = `900 ${(s * w * 0.92) / tw}px ${FONT}`;
   c.fillText(text, w / 2, h / 2);
 });
-function glow(tex, on) { const m = addSnow(new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.05, roughness: 0.45 }), 0.4); night(m, on); return m; }
+function glow(tex, on) { tex.flipY = false; /* GLB 的貼圖座標是上下相反的，不關掉字會飛倒 */ const m = addSnow(new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.05, roughness: 0.45 }), 0.4); night(m, on); return m; }
 function make(name, src) {
   if (name === 'VC') return vcMat();
   if (name === 'TILE') return pbrMat(DIR + 'Tiles133A', 1.1, { n: 0.8 });

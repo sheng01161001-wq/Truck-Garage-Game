@@ -381,3 +381,67 @@ body.cab-view #cluster, body.cab-view #minimap { opacity: 0; pointer-events: non
 #modelError h3 { margin: 0 0 8px; color: #ff8b7e; } #modelError ul { padding-left: 18px; } #modelError li small { display: block; color: #e0a9a3; word-break: break-all; } #modelError.hidden, #simpleBadge.hidden { display: none; }
 #simpleBadge { position: fixed; left: 50%; bottom: 4px; transform: translateX(-50%); z-index: 8; background: #7a1f16; color: #fff; font-size: 12px; padding: 3px 10px; border-radius: 8px; pointer-events: none; }
 .mstat { display: grid; gap: 6px; margin-bottom: 10px; } .mstat div { background: #15181c; border-radius: 10px; padding: 8px 10px; } .mstat small { display: block; color: #93a1ae; word-break: break-all; }
+
+/* ================= v50：開始介面 A1 電影海報 ================= */
+#title { justify-content: flex-end; align-items: stretch; padding: 0; background: linear-gradient(270deg, rgba(4,5,8,.88) 0%, rgba(4,5,8,.62) 30%, rgba(4,5,8,.12) 56%, transparent 68%), linear-gradient(0deg, rgba(0,0,0,.6), transparent 26%); }
+.title-box { max-width: none; width: min(44vw, 620px); padding: clamp(14px, 4vh, 46px) clamp(16px, 3.4vw, 60px) 12px 0; display: flex; flex-direction: column; align-items: flex-end; text-align: right; max-height: 100vh; overflow-y: auto; scrollbar-width: none; touch-action: pan-y; }
+.title-box::-webkit-scrollbar { display: none; }
+#title .t-kicker { letter-spacing: 8px !important; font-size: clamp(11px, 1.9vh, 15px) !important; color: #ffcf8a; }
+#title h1 { font-size: clamp(30px, min(5vw, 8.4vh), 74px); margin: 2px 0 clamp(6px, 2.2vh, 24px); white-space: nowrap; letter-spacing: 3px; }
+#title .tmenu { display: flex; flex-direction: column; align-items: flex-end; gap: clamp(0px, .5vh, 6px); margin: 0; width: 100%; }
+#title .tmenu .ti { background: none !important; border: 0 !important; border-right: 4px solid transparent !important; border-radius: 0; box-shadow: none; padding: clamp(3px, .75vh, 8px) 16px; align-items: flex-end; text-align: right; transition: border-color .2s, padding .2s, color .2s; color: #dfe5ea; text-shadow: 0 2px 8px rgba(0,0,0,.85); overflow: visible; }
+#title .tmenu .ti::after { display: none; }
+#title .tmenu .ti b { font-size: clamp(16px, 2.9vh, 25px); font-weight: 600; letter-spacing: 2px; }
+#title .tmenu .ti.main b { font-size: clamp(23px, 4.6vh, 42px); font-weight: 900; color: #fff; }
+#title .tmenu .ti.main { border-right-color: #ff9f1c !important; margin-bottom: clamp(2px, 1vh, 10px); }
+#title .tmenu .ti.main:disabled b { color: #8b949d; }
+#title .tmenu .ti:hover, #title .tmenu .ti:focus-visible { border-right-color: #ff9f1c !important; padding-right: 26px; color: #ffc56b; transform: none; outline: none; }
+#title .menu-row { justify-content: flex-end; gap: 4px 16px; margin-top: clamp(6px, 1.8vh, 18px); padding-right: 16px; }
+#title .mbtn { background: none; border: 0; padding: 6px 0; font-size: clamp(13px, 1.9vh, 16px); font-weight: 600; color: #aab4bd; text-decoration: none; text-shadow: 0 2px 6px #000; }
+#title .mbtn:hover { color: #ffc56b; background: none; }
+.t-foot { position: absolute; left: clamp(14px, 3vw, 48px); bottom: clamp(10px, 2.6vh, 30px); max-width: 56vw; }
+#title .t-stats { display: flex; flex-wrap: wrap; gap: 4px 26px; margin: 0; color: #e8edf2; font-weight: 600; font-size: clamp(13px, 2.1vh, 18px); text-shadow: 0 2px 6px #000; }
+#title .t-stats b { color: #ffcf6b; } #title .load { margin-top: 4px; font-size: 15px; color: #ffcf8a; text-shadow: 0 2px 6px #000; }
+@media (max-height: 560px) and (orientation: landscape) { #title .tmenu { display: grid; grid-template-columns: auto auto; justify-content: end; gap: 0 4px; } #title .tmenu .ti.main { grid-column: 1 / -1; justify-self: end; } #title .tmenu .ti { padding: 6px 12px; } .title-box { width: 52vw; } }
+@media (orientation: portrait) { #title { align-items: flex-end; justify-content: center; background: linear-gradient(0deg, rgba(4,5,8,.94) 0%, rgba(4,5,8,.8) 46%, transparent 66%); } .title-box { width: 100%; max-height: 64vh; padding: 0 22px 92px; align-items: center; text-align: center; } #title .tmenu { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; } #title .tmenu .ti { align-items: center; border: 0 !important; padding: 8px 4px; } #title .tmenu .ti b { font-size: clamp(16px, 2.3vh, 22px); } #title .tmenu .ti.main { grid-column: 1 / -1; border-bottom: 3px solid #ff9f1c !important; justify-self: center; } #title .menu-row { justify-content: center; padding: 0; } #title h1 { font-size: clamp(30px, 10vw, 60px); } .t-foot { left: 0; right: 0; bottom: 10px; max-width: none; padding: 0 12px; text-align: center; } #title .t-stats { justify-content: center; gap: 2px 14px; font-size: 13px; } }
+
+/* ================= v50：駕駛介面 B2 真車雙圓錶 ================= */
+#cluster { left: 50%; right: auto; transform: translateX(-50%); bottom: 0; width: min(54vw, 780px, 118vh); aspect-ratio: 1040 / 330; filter: drop-shadow(0 -6px 18px rgba(0,0,0,.45)); }
+#minimap { bottom: 14px; width: clamp(120px, 14vw, 190px); height: clamp(120px, 14vw, 190px); border: 3px solid rgba(255,255,255,.75); }
+#navBox { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: min(46vw, 520px); }
+#navSign { display: flex; align-items: center; gap: 12px; background: #0b6b3f; border: 3px solid #fff; outline: 3px solid #0b6b3f; border-radius: 12px; padding: 6px 18px 6px 10px; box-shadow: 0 6px 18px rgba(0,0,0,.45); }
+#navArrow { width: 42px; height: 42px; background: none; }
+#navArrow::before { border-left-width: 13px; border-right-width: 13px; border-bottom: 28px solid #fff; transform: none; }
+#navText b { display: block; font-size: 20px; color: #fff; line-height: 1.2; white-space: nowrap; } #navText small { font-size: 14px; color: #d8f3e4; }
+#hintBar { background: rgba(10,14,19,.85); border-left: 4px solid #7cff9e; border-radius: 8px; padding: 6px 14px; font-size: 16px; font-weight: bold; color: #7cff9e; text-align: center; }
+#mission { left: 12px; right: auto; top: auto; bottom: 14px; transform: none; display: block; width: clamp(180px, 20vw, 270px); max-width: none; padding: 10px 14px; border: 0; border-left: 5px solid #ff9f1c; border-radius: 8px; background: rgba(10,13,17,.78); }
+#controls { left: 12px; top: 76px; bottom: auto; max-width: none; display: grid; grid-template-columns: repeat(2, 54px); gap: 5px; }
+.cbtn { width: 54px; height: 48px; font-size: 18px; }
+#simpleBadge { bottom: auto; top: 2px; } #fpsBox { left: 130px; bottom: auto; top: 14px; }
+@media (max-height: 700px) { #controls { grid-template-columns: repeat(3, 48px); } .cbtn { width: 48px; height: 42px; font-size: 16px; } }
+@media (max-width: 900px) { .m-contract { display: none; } .m-title { font-size: 14px; } .m-row { font-size: 13px; } #navText b { font-size: 16px; } #navText small { font-size: 12px; } #navBox { max-width: 40vw; } #navText small { white-space: normal; } }
+/* 駕駛座：後照鏡在兩邊，按鈕改排在下面一列 */
+body.cab-view #cluster { display: none; }
+.m-dist, .m-pay, .m-time, .m-dmg { white-space: nowrap; display: inline-block; }
+body.cab-view #controls { top: auto; bottom: 14px; left: calc(24px + clamp(180px, 20vw, 270px)); display: flex; flex-wrap: wrap-reverse; max-width: calc(100vw - 60px - clamp(180px, 20vw, 270px)); }
+body.cab-view .cbtn { width: 46px; height: 42px; font-size: 16px; background: rgba(10,14,19,.6); }
+/* 觸控：左右是踏板和方向，儀表在中間，任務卡移到左上 */
+body.touch #cluster { right: auto; left: 50%; transform: translateX(-50%); bottom: 0; width: min(calc(100vw - 450px), 620px); }
+body.touch #mission { left: 12px; top: 62px; bottom: auto; max-width: none; width: clamp(170px, 22vw, 240px); padding: 7px 10px; }
+body.touch #controls, body.touch.cab-view #controls { left: 12px; top: auto; bottom: 122px; display: grid; grid-template-columns: repeat(4, 46px); max-width: none; gap: 4px; }
+body.touch #controls .cbtn { width: 46px; height: 42px; font-size: 16px; }
+body.touch #minimap { top: 76px; bottom: auto; width: 130px; height: 130px; }
+@media (max-height: 560px) { body.touch #cluster { width: min(calc(100vw - 400px), 420px); } body.touch #controls, body.touch.cab-view #controls { bottom: 96px; grid-template-columns: repeat(5, 38px); gap: 3px; } body.touch #controls .cbtn { width: 38px; height: 34px; font-size: 14px; } body.touch #controls .cbtn span { display: none; } body.touch #minimap { top: 60px; width: 100px; height: 100px; } body.touch #mission { top: 56px; font-size: 12px; width: 190px; } #navSign { padding: 3px 12px 3px 6px; } #navArrow { width: 32px; height: 32px; } }
+/* 螢幕窄：路牌放在金幣和右上按鈕中間，不要疊到 */
+@media (max-width: 1180px) and (min-width: 641px) { #navBox { left: 124px; right: 432px; transform: none; max-width: none; } #navText b { white-space: normal; font-size: 17px; } }
+@media (max-width: 640px) and (orientation: portrait) {
+  body.touch #navBox { top: 48px; left: 6px; right: 116px; transform: none; max-width: none; align-items: stretch; }
+  body.touch #navSign { padding: 4px 10px 4px 6px; border-width: 2px; } body.touch #navArrow { width: 32px; height: 32px; }
+  body.touch #mission { left: 6px; right: 116px; top: 116px; width: auto; }
+  body.touch #minimap { top: 48px; right: 6px; width: 104px; height: 104px; }
+  body.touch #cluster { width: min(96vw, 420px); bottom: 112px; }
+  body.touch #controls, body.touch.cab-view #controls { left: 6px; right: 6px; bottom: 250px; display: flex; flex-wrap: wrap; } body.touch #controls .cbtn { width: 40px; height: 38px; }
+  body.touch .top-left { top: 8px; left: 6px; right: auto; } body.touch #coins { font-size: 14px; padding: 4px 8px; }
+  body.touch .top-right { left: 90px; }
+  body.touch .tbtn { width: 33px; height: 33px; font-size: 15px; }
+}

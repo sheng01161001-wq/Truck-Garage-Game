@@ -226,3 +226,59 @@ export function drawCluster(cv, d) {
   const bt = d.brakeTemp > 0.3 ? `　煞車 ${Math.round(80 + d.brakeTemp * 420)}°C` : '';
   ctx.fillText(`速限 ${d.speedLimit} km/h${bt}${d.rollover ? '　側翻救援：按 Backspace' : ''}`, mx, 193);
 }
+
+// ---------- v50：下方整塊卡車儀表板（真車雙圓錶）。畫布 1040×330 ----------
+function bigDial(ctx, x, y, r, value, max, step, label, opts) {
+  const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25, ang = (v) => a0 + (a1 - a0) * clamp(v / max, 0, 1);
+  const rim = ctx.createLinearGradient(x, y - r, x, y + r); rim.addColorStop(0, '#d5dbe1'); rim.addColorStop(0.45, '#5b636b'); rim.addColorStop(0.55, '#3a4047'); rim.addColorStop(1, '#a7b0b8');
+  ctx.fillStyle = rim; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  const f = ctx.createRadialGradient(x, y - r * 0.2, r * 0.1, x, y, r); f.addColorStop(0, '#181c21'); f.addColorStop(1, '#050607');
+  ctx.fillStyle = f; ctx.beginPath(); ctx.arc(x, y, r - 6, 0, Math.PI * 2); ctx.fill();
+  for (const b of opts.bands || []) { ctx.strokeStyle = b.c; ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(x, y, r - 13, ang(b.from), ang(b.to)); ctx.stroke(); }
+  if (opts.limit) { const A = ang(opts.limit); ctx.fillStyle = '#ff3b30'; ctx.beginPath(); ctx.moveTo(x + Math.cos(A) * (r - 20), y + Math.sin(A) * (r - 20)); ctx.lineTo(x + Math.cos(A - 0.07) * (r - 6), y + Math.sin(A - 0.07) * (r - 6)); ctx.lineTo(x + Math.cos(A + 0.07) * (r - 6), y + Math.sin(A + 0.07) * (r - 6)); ctx.fill(); }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `bold ${Math.round(r * 0.17)}px sans-serif`;
+  for (let v = 0; v <= max + 0.001; v += step / 2) {
+    const A = ang(v), major = Math.abs(v / step - Math.round(v / step)) < 0.01, c = Math.cos(A), q = Math.sin(A), red = opts.red && v >= opts.red;
+    ctx.strokeStyle = red ? '#ff5a4d' : '#f3f6f8'; ctx.lineWidth = major ? 4 : 2;
+    ctx.beginPath(); ctx.moveTo(x + c * (r - 10), y + q * (r - 10)); ctx.lineTo(x + c * (r - (major ? 25 : 18)), y + q * (r - (major ? 25 : 18))); ctx.stroke();
+    if (major) { ctx.fillStyle = red ? '#ff8a80' : '#eef2f5'; ctx.fillText(String(opts.div ? v / opts.div : v), x + c * (r - 43), y + q * (r - 43)); }
+  }
+  ctx.fillStyle = '#9fb0bd'; ctx.font = `${Math.round(r * 0.125)}px sans-serif`; ctx.fillText(label, x, y + r * 0.36);
+  if (opts.sub) { ctx.fillStyle = opts.subCol || '#ffd166'; ctx.font = `bold ${Math.round(r * 0.15)}px sans-serif`; ctx.fillText(opts.sub, x, y + r * 0.6); }
+  const A = ang(value); ctx.save(); ctx.translate(x, y); ctx.rotate(A); ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = 6;
+  ctx.fillStyle = '#ff4d1f'; ctx.beginPath(); ctx.moveTo(-18, -5); ctx.lineTo(r - 22, -1.5); ctx.lineTo(r - 22, 1.5); ctx.lineTo(-18, 5); ctx.fill(); ctx.restore();
+  const hub = ctx.createRadialGradient(x - 4, y - 4, 2, x, y, 15); hub.addColorStop(0, '#6b747c'); hub.addColorStop(1, '#15181b'); ctx.fillStyle = hub; ctx.beginPath(); ctx.arc(x, y, 14, 0, Math.PI * 2); ctx.fill();
+}
+export function drawDash(cv, d) {
+  const ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
+  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#2b3036'); g.addColorStop(0.12, '#1a1e22'); g.addColorStop(1, '#0a0c0e');
+  ctx.fillStyle = g; roundRectPath(ctx, 2, 2, W - 4, H + 60, 64); ctx.fill(); ctx.strokeStyle = '#6a737c'; ctx.lineWidth = 3; ctx.stroke();
+  const r = 148, y = 168;
+  bigDial(ctx, 172, y, r, d.rpm, 2500, 500, '轉速 ×100', { div: 100, red: 2100, bands: [{ from: 1000, to: 1500, c: '#2ecc71' }, { from: 2100, to: 2500, c: '#e74c3c' }], sub: d.manual ? '手排' : '自排' });
+  bigDial(ctx, W - 172, y, r, d.kmh, 120, 20, '公里／時', { limit: d.speedLimit, sub: d.cruise ? `定速 ${d.cruise}` : '', subCol: '#7dffb0' });
+  // 中間：數字時速、檔位、速限
+  const mx = W / 2, over = d.kmh > d.speedLimit + 1;
+  arrow2(ctx, mx - 150, 36, -1, d.indL && d.blink); arrow2(ctx, mx + 150, 36, 1, d.indR && d.blink);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = over ? '#ff6b5e' : '#8ef0ff'; ctx.font = 'bold 92px sans-serif'; ctx.fillText(String(Math.round(d.kmh)), mx, 78);
+  ctx.fillStyle = '#93a1ae'; ctx.font = '20px sans-serif'; ctx.fillText('km/h', mx, 130);
+  ctx.fillStyle = '#11202a'; roundRectPath(ctx, mx - 132, 146, 112, 50, 12); ctx.fill(); ctx.fillStyle = d.gear === 'R' ? '#ff8a80' : '#ffd166'; ctx.font = 'bold 36px sans-serif'; ctx.fillText(d.gear, mx - 76, 172);
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(mx + 76, 171, 30, 0, Math.PI * 2); ctx.fill(); ctx.lineWidth = 8; ctx.strokeStyle = '#e02020'; ctx.beginPath(); ctx.arc(mx + 76, 171, 26, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = '#111'; ctx.font = 'bold 26px sans-serif'; ctx.fillText(String(d.speedLimit), mx + 76, 173);
+  // 警示燈（兩排）
+  const lamps = [['大燈', d.lights && !d.highBeam, '#35d06e'], ['遠燈', d.lights && d.highBeam, '#4aa3ff'], ['雨刷', d.wipers, '#9fe3ff'], ['煞車', d.brake, '#ff7a5a'], ['手煞車', d.handbrake, '#ff3b30'], ['氣壓', d.air < 0.4, '#ffb020'], ['引擎', d.engineWarn, '#ffb020'], ['排氣', d.retarder, '#c9a4ff']];
+  ctx.font = 'bold 18px sans-serif';
+  lamps.forEach(([t, on, c], i) => { const lx = mx - 150 + (i % 4) * 100, ly = 219 + Math.floor(i / 4) * 27; ctx.globalAlpha = on ? 1 : 0.2; ctx.fillStyle = c; ctx.beginPath(); ctx.arc(lx - 32, ly, 5, 0, Math.PI * 2); ctx.fill(); ctx.fillText(t, lx + 4, ly + 1); });
+  ctx.globalAlpha = 1;
+  // 油量、水溫、氣壓、車損
+  [['油量', d.fuel, '#2ecc71', d.fuel < 0.15], ['水溫', d.temp, '#4aa3ff', d.temp > 0.9], ['氣壓', d.air, '#b38cff', d.air < 0.4], ['車損', d.damage, '#ffb020', d.damage > 0.7]].forEach(([t, v, c, warn], i) => {
+    const bx = mx - 190 + i * 97, bw = 88; ctx.fillStyle = warn ? '#ff6b5e' : '#aeb9c3'; ctx.font = '16px sans-serif'; ctx.textAlign = 'left'; ctx.fillText(t, bx, 276);
+    ctx.fillStyle = '#05070a'; roundRectPath(ctx, bx, 287, bw, 10, 5); ctx.fill(); ctx.fillStyle = warn ? '#ff4d4d' : c; roundRectPath(ctx, bx, 287, Math.max(6, bw * clamp(v, 0, 1)), 10, 5); ctx.fill();
+  });
+  ctx.textAlign = 'center'; ctx.fillStyle = d.rollover ? '#ff6b5e' : '#93a1ae'; ctx.font = '17px sans-serif';
+  const odo = d.odo >= 1000 ? (d.odo / 1000).toFixed(1) + ' km' : Math.round(d.odo) + ' m';
+  ctx.fillText(d.rollover ? '翻車了：按 Backspace 救援' : `總重 ${d.tons} 噸　里程 ${odo}${d.brakeTemp > 0.3 ? `　煞車 ${Math.round(80 + d.brakeTemp * 420)}°C` : ''}`, mx, 315);
+}
+function arrow2(ctx, x, y, dir, on) {
+  ctx.fillStyle = on ? '#2bff7a' : '#2a332e'; ctx.beginPath(); ctx.moveTo(x + dir * 26, y); ctx.lineTo(x - dir * 2, y - 21); ctx.lineTo(x - dir * 2, y - 9); ctx.lineTo(x - dir * 24, y - 9); ctx.lineTo(x - dir * 24, y + 9); ctx.lineTo(x - dir * 2, y + 9); ctx.lineTo(x - dir * 2, y + 21); ctx.fill();
+}

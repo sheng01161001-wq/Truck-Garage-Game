@@ -13,11 +13,11 @@ import { createEnv } from './js/env.js';
 import { createRenderer, setupShadows, createPost, updatePost } from './js/graphics.js';
 import { createTraffic } from './js/traffic.js';
 import { Snd } from './js/audio.js';
-import { drawCluster, drawMinimap, computeRoute, drawWorldMap, mapBounds } from './js/hud.js';
+import { drawCluster, drawDash, drawMinimap, computeRoute, drawWorldMap, mapBounds } from './js/hud.js';
 import { clamp, wrapAngle } from './js/util.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v49';
+const VERSION = 'v50';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 if (IS_TOUCH) document.body.classList.add('touch');
@@ -820,7 +820,7 @@ function dayPhase() {
   return { k: 'day', f: 0 };
 }
 function updateDayCycle(dt) {
-  if (save.settings.time !== 'auto' || inGarage()) return;
+  if (save.settings.time !== 'auto' || inGarage() || S.mode === 'title') return;
   dayT += dt; dayMixT -= dt;
   const ph = dayPhase();
   if (ph.k.includes('>')) {
@@ -831,12 +831,15 @@ function updateDayCycle(dt) {
   }
   if (dayKey !== ph.k) { dayKey = ph.k; applyEnv(); }
 }
-function effectiveTime() { if (save.settings.time !== 'auto') return save.settings.time; const k = dayPhase().k; return k.includes('>') ? k.split('>')[1] : k; }
+function effectiveTime() { if (S.mode === 'title') return 'dusk'; if (save.settings.time !== 'auto') return save.settings.time; const k = dayPhase().k; return k.includes('>') ? k.split('>')[1] : k; }
 function applyEnv() {
-  const st = env.apply(effectiveTime(), save.settings.weather);
+  const st = env.apply(effectiveTime(), S.mode === 'title' ? 'clear' : save.settings.weather); // v50：開始畫面固定黃昏晴天，開車才用玩家的設定
   setNight(st.night); setWet(st.wet); setSnow(st.snow ? 1 : 0);
-  if (!S.lightsManual && save.settings.autoLights !== false) S.lights = st.night > 0.3 || !['clear', 'overcast'].includes(save.settings.weather);
-  S.wipers = rainyW(save.settings.weather) || save.settings.weather === 'snow';
+  const wx = S.mode === 'title' ? 'clear' : save.settings.weather;
+  if (S.mode === 'title') S.lights = true; // 海報畫面大燈亮著
+  else if (!S.lightsManual && save.settings.autoLights !== false) S.lights = st.night > 0.3 || !['clear', 'overcast'].includes(wx);
+  else if (!S.lightsManual) S.lights = false;
+  S.wipers = rainyW(wx) || wx === 'snow';
   refreshButtons();
 }
 function cycleEnv(kind) {
@@ -1601,8 +1604,11 @@ function updateCamera(dt) {
     look.set(tx, y + f.y, tz);
     if (window.innerWidth > 760) { const right = new THREE.Vector3().subVectors(look, want).cross(new THREE.Vector3(0, 1, 0)).normalize(); want.addScaledVector(right, 3.5); look.addScaledVector(right, 3.5); }
   } else if (S.mode === 'title') {
-    const a = S.time * 0.12;
-    want.set(S.x + Math.sin(a) * 19, 5.5, S.z + 2 + Math.cos(a) * 19); look.set(S.x, 2.4, S.z + 1);
+    // v50：電影海報鏡頭：站在車頭斜前方低角度，慢慢晃；卡車在左、選單在右（直立手機卡車在上）
+    const tall = window.innerWidth < window.innerHeight, sway = Math.sin(S.time * 0.16), ax = -fz, az = fx; // a＝往左
+    const side = tall ? -2.6 : -3.3 + sway * 0.35, fwd = (tall ? 21 : 15) + Math.sin(S.time * 0.11) * 0.8, ls = tall ? -0.2 : -3.2;
+    want.set(S.x + fx * fwd + ax * side, 1.25 + Math.sin(S.time * 0.13) * 0.12, S.z + fz * fwd + az * side);
+    look.set(S.x + fx * 4 + ax * ls, tall ? -2.6 : 2.0, S.z + fz * 4 + az * ls);
   } else if (S.cam === 2) {
     rig.cab.updateMatrixWorld(true);
     const bob = S.mode === 'drive' ? Math.sin(S.travelled * 1.3) * 0.006 * Math.min(1, Math.abs(S.v) / 10) + (S.engineOn ? Math.sin(S.time * 55) * 0.0012 * Math.max(0.3, 1 - Math.abs(S.v) / 8) : 0) : 0;
@@ -1635,7 +1641,7 @@ function updateCamera(dt) {
     const th = S.trailerHeading * 0.55 + S.heading * 0.45 + (S.camYawT > 0 ? S.camYaw : 0);
     want.set(S.x - Math.sin(th) * back + fx * 2, S.y + up, S.z - Math.cos(th) * back + fz * 2);
     if (!S.tunNear) want.y = Math.max(want.y, surfaceY(want.x, want.z) + 3); // 不要鑽進山坡
-    if (S.tunNear) look.set(S.x + fx * 16, S.y + 2.2, S.z + fz * 16); else look.set(S.x + fx * 7, S.y + 2.8, S.z + fz * 7);
+    if (S.tunNear) look.set(S.x + fx * 16, S.y + 2.2, S.z + fz * 16); else look.set(S.x + fx * 7, S.y + (S.cam === 1 ? 0 : 0.9), S.z + fz * 7); // v50：視線低一點，卡車不會被下面的儀表板擋住
   }
   if (!inGarage() && S.mode !== 'title') camAntiClip(look, want); // v39：鏡頭不穿過建築、地面
   if (!camInit) { camPos.copy(want); camLook.copy(look); camInit = true; }
@@ -1648,6 +1654,8 @@ function updateCamera(dt) {
 
 // ================= HUD =================
 const clusterCv = $('#cluster'), mapCv = $('#minimap');
+const cabCv = document.createElement('canvas'); cabCv.width = 520; cabCv.height = 230; // v50：駕駛室裡的儀表螢幕另外畫（下方儀表板是 clusterCv）
+let lastNav = '', lastHint = '';
 let lastMission = '', hudT = 0;
 // v41：沿著導航路線找下一個轉彎（方向改變超過 30 度）
 function navInfo(route) {
@@ -1675,21 +1683,29 @@ function updateHud(dt) {
     const bearing = wrapAngle(Math.atan2(nxt.x - S.x, nxt.z - S.z) - S.heading);
     $('#navArrow').style.transform = `rotate(${-bearing}rad)`;
     // v41：GPS 下一個轉彎、預計抵達時間、走不走國道
-    const nav = navInfo(S.route); S.navText = nav.text;
+    const nav = navInfo(S.route), ab = Math.abs(bearing);
+    if (ab > 2.2) nav.text = '⬆ 請迴轉'; else if (ab > 0.65) nav.text = `${bearing > 0 ? '↰' : '↱'} 現在${bearing > 0 ? '左轉' : '右轉'}`; // v50：路口當下的轉彎也要講（和箭頭一致）
+    S.navText = nav.text;
     const etaS = Math.round(S.route.len / Math.max(Math.abs(S.v), S.route.len > 1500 ? 16 : 10));
-    const navRow = `<div class="m-row m-nav">${nav.text ? `<b>${nav.text}</b>　` : ''}預計 ${Math.floor(etaS / 60)}:${String(etaS % 60).padStart(2, '0')} 到${S.route.pts.some((p) => !inCity(p.x, p.z)) ? '　經 國道3號' : ''}${!inCity(S.x, S.z) ? `　（國道3號・速限 ${S.speedLimit}）` : ''}</div>`;
+    const viaHw = S.route.pts.some((p) => !inCity(p.x, p.z));
+    const eta = `預計 ${Math.floor(etaS / 60)}:${String(etaS % 60).padStart(2, '0')} 到${viaHw ? '　經國道3號' : ''}`;
+    const navHtml = `<b>${(nav.text || '沿路線開').replace(/^[↰↱⬆]\s*/, '')}</b><small>往 ${escapeHtml(d.name)}　${km}</small>`; // v50：上方綠色路牌
+    if (navHtml !== lastNav) { $('#navText').innerHTML = navHtml; lastNav = navHtml; }
     const html = `<div class="m-title">${m.stage === 'pickup' ? '① 去接拖車' : '② 送貨中'}　${m.cargo} <small>${m.tons} 噸</small> <small class="m-contract">${m.contractType || '一般貨運'}</small></div>
       <div class="m-row">${m.stage === 'pickup' ? '到' : '送到'} <b>${d.emoji} ${d.name}</b>　<span class="m-dist">${km}</span>　<span class="m-pay">💰 ${m.reward}</span></div>
       <div class="m-row">${m.deadline ? (() => { const left = Math.round(m.deadline - (m.elapsed || 0)), a = Math.abs(left); return `<span class="m-time ${left < 0 ? 'late' : ''}">⏱ ${left < 0 ? '遲到 ' : '剩 '}${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}</span>`; })() : ''}${m.stage === 'deliver' && m.cargoDmg > 0.005 ? `　<span class="m-dmg">📦 貨物損傷 ${Math.round(m.cargoDmg * 100)}%</span>` : ''}${m.fragile ? '　<span class="m-dmg">🥚 易碎，輕輕開</span>' : ''}</div>
-      ${navRow}${S.hint ? `<div class="m-hint">${S.hint}</div>` : ''}`;
+      <div class="m-row m-nav">${eta}</div>`;
     if (html !== lastMission) { $('#missionText').innerHTML = html; lastMission = html; }
   }
+  if (S.hint !== lastHint) { lastHint = S.hint; $('#hintBar').textContent = S.hint; $('#hintBar').classList.toggle('hidden', !S.hint); }
+  $('#navSign').classList.toggle('hidden', !m); $('#mission').classList.toggle('hidden', !m);
   const tons = cargoTons();
-  drawCluster(clusterCv, {
+  const dash = {
     rpm: S.rpm, kmh: Math.abs(S.v) * 3.6, speedLimit: S.speedLimit, brakeTemp: S.brakeTemp, rollover: S.rollover, gear: !S.engineOn ? 'OFF' : S.gear === 0 ? 'N' : S.gear < 0 ? 'R' : (Math.abs(S.v) < 0.05 && S.thr < 0.05 && save.settings.gearbox !== 'manual' ? 'N' : (save.settings.gearbox === 'manual' ? 'M' : 'A') + S.gear), handbrake: S.handbrake, air: S.air, highBeam: S.highBeam, cruise: S.cruise ? Math.round(S.cruise * 3.6) : 0, engineOff: !S.engineOn, odo: save.odo || 0, manual: save.settings.gearbox === 'manual',
     fuel: save.fuel, temp: S.temp, damage: save.damage, indL: S.ind === 'L' || S.ind === 'H', indR: S.ind === 'R' || S.ind === 'H', blink: S.blink,
     lights: S.lights, wipers: S.wipers, brake: input.down || S.handbrake, engineWarn: save.damage > 0.6 || save.fuel <= 0 || !S.engineOn, tons: Math.round(9 + (S.coupled ? (TRAILER_PHYS[curTrailer()] || TRAILER_PHYS.box).empty + tons : 0)), retarder: S.retarder,
-  });
+  };
+  if (S.cam === 2) drawCluster(cabCv, dash); else drawDash(clusterCv, dash);
   drawMinimap(mapCv, { navText: S.mission ? S.navText : '', x: S.x, z: S.z, heading: S.heading, route: S.route, target: m ? missionTarget() : null, time: S.time, night: env.state.night > 0.5, cars: traffic.positions(), incidents: traffic.incidents(), selectedFleet: S.followFleetId ? traffic.fleetObject(S.followFleetId)?.position : null });
 }
 
@@ -1824,7 +1840,7 @@ function drawWindshield(dt) {
 let clusterTex = null, navTex = null;
 function updateCabScreens() {
   if (!rig.screenMats || !rig.screenMats.cluster) return;
-  if (!clusterTex) { clusterTex = new THREE.CanvasTexture(clusterCv); clusterTex.colorSpace = THREE.SRGBColorSpace; navTex = new THREE.CanvasTexture(mapCv); navTex.colorSpace = THREE.SRGBColorSpace; }
+  if (!clusterTex) { clusterTex = new THREE.CanvasTexture(cabCv); clusterTex.colorSpace = THREE.SRGBColorSpace; navTex = new THREE.CanvasTexture(mapCv); navTex.colorSpace = THREE.SRGBColorSpace; }
   if (rig.screenMats.cluster.map !== clusterTex) { rig.screenMats.cluster.map = clusterTex; rig.screenMats.cluster.needsUpdate = true; rig.screenMats.nav.map = navTex; rig.screenMats.nav.needsUpdate = true; }
   if (S.cam === 2) { clusterTex.needsUpdate = true; navTex.needsUpdate = true; }
 }
@@ -1868,7 +1884,7 @@ function frame(dt) {
   const braking = S.mode === 'drive' && ((input.down && S.gear > 0) || (input.up && S.gear < 0) || Math.abs(S.v) < 0.05);
   setTruckLights({ head: S.lights, brake: braking, indL: S.blink && (S.ind === 'L' || S.ind === 'H'), indR: S.blink && (S.ind === 'R' || S.ind === 'H'), reverse: S.gear < 0 });
   const lightsOn = S.lights && !inGarage();
-  rig.spots.forEach((s) => { s.intensity = lightsOn ? (S.highBeam ? 1500 : 900) : 0; s.distance = S.highBeam ? 160 : 90; s.angle = S.highBeam ? 0.42 : 0.5; s.target.position.y = S.highBeam ? 6 : 0; }); // 遠燈：抬高光束（截止線跟著抬高）
+  rig.spots.forEach((s) => { s.intensity = lightsOn ? (S.mode === 'title' ? 60 : S.highBeam ? 1500 : 900) : 0; s.distance = S.highBeam ? 160 : 90; s.angle = S.highBeam ? 0.42 : 0.5; s.target.position.y = S.highBeam ? 6 : 0; }); // 遠燈：抬高光束（截止線跟著抬高）
   if (rig.dome) rig.dome.intensity = S.dome && !inGarage() ? (rig.realModel ? 9 : 2.4) : 0;
   if (rig.fill) rig.fill.intensity = S.mode === 'drive' && S.cam === 2 ? (9 * (1 - env.state.night) + 1.2) * (env.state.wet ? 0.6 : 1) : 0;
   if (S.mode === 'drive' && Math.abs(S.v) > 20) S.shake = Math.max(S.shake, (Math.abs(S.v) - 20) * 0.004); // v39：高速時鏡頭輕微震動
@@ -2030,7 +2046,8 @@ $('#tutBox').addEventListener('click', (e) => { if (e.target.closest('#tutSkip')
 let menuTab = 'ach';
 function renderTitleStats() {
   const j = save.jobs || { done: 0, stars: 0 };
-  $('#tStats').textContent = save.deliveries ? `💰 ${save.coins.toLocaleString()}｜送貨 ${save.deliveries} 趟${j.done ? `｜平均 ⭐ ${(j.stars / j.done).toFixed(1)}` : ''}｜成就 ${(save.ach || []).length}／${ACH.length}` : '';
+  const odo = save.odo || 0;
+  $('#tStats').innerHTML = `<span>等級 <b>${levelOf(save.xp || 0).lv}</b></span><span>金幣 <b>${save.coins.toLocaleString()}</b></span><span>里程 <b>${(odo / 1000).toLocaleString('zh-TW', { maximumFractionDigits: 1 })} km</b></span>${save.deliveries ? `<span>送貨 <b>${save.deliveries}</b> 趟${j.done ? `　★ <b>${(j.stars / j.done).toFixed(1)}</b>` : ''}</span>` : ''}<span>成就 <b>${(save.ach || []).length}／${ACH.length}</b></span>`;
 }
 function openMenu(tab) { menuTab = tab; renderMenu(); $('#menuPanel').classList.remove('hidden'); Snd.click(); }
 function closeMenu() { $('#menuPanel').classList.add('hidden'); renderTitleStats(); }
@@ -2226,7 +2243,7 @@ function restoreRun() {
 function startDriving(tutorial = false) {
   if (!modelsReady) { toast('卡車模型還在載入，請稍等', 1500); return false; }
   Snd.init(); Snd.setVolume(save.settings.volume ?? 1); Snd.setMusic(save.settings.music !== false);
-  S.mode = 'drive'; camInit = false;
+  S.mode = 'drive'; camInit = false; dayKey = ''; applyEnv();
   const resumed = !tutorial && restoreRun();
   if (resumed) setTimeout(() => toast('▶ 接著上次的位置和任務繼續開', 2200), 400);
   $('#title').classList.add('hidden'); $('#hud').classList.remove('hidden'); $('#touch').classList.remove('hidden');
@@ -2237,7 +2254,7 @@ function startDriving(tutorial = false) {
 $('#startBtn').onclick = () => startDriving();
 // v33：主選單 9 項
 const hasProgress = save.deliveries > 0 || save.owned.length > 0 || (save.odo || 0) > 200;
-if (!hasProgress) $('#startBtn').innerHTML = '<b>▶ 發動引擎</b><small>第一次玩從這裡開始（有新手教學）</small>';
+if (!hasProgress) $('#startBtn').innerHTML = '<b>發動引擎</b>';
 function openJobs() { if (S.mission && S.mission.stage === 'deliver') { toast('貨還在車上，先送到再接新的單', 1800); return; } showJobBoard(); }
 function goGarageTab(tab) { if (startDriving() === false) return; S.gTab = tab; openGarage(); }
 document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => {
