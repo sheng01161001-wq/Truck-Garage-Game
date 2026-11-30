@@ -18,7 +18,7 @@ import { drawCluster, drawDash, drawMinimap, computeRoute, drawWorldMap, mapBoun
 import { clamp, wrapAngle } from './js/util.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v51';
+const VERSION = 'v52';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -851,9 +851,9 @@ function updateDayCycle(dt) {
   }
   if (dayKey !== ph.k) { dayKey = ph.k; applyEnv(); }
 }
-function effectiveTime() { if (S.mode === 'title') return 'dusk'; if (save.settings.time !== 'auto') return save.settings.time; const k = dayPhase().k; return k.includes('>') ? k.split('>')[1] : k; }
+function effectiveTime() { if (S.mode === 'title') return 'dusk'; if (LOWQ && inGarage()) return 'day'; /* 手機改裝廠固定白天光，晚上才不會黑 */ if (save.settings.time !== 'auto') return save.settings.time; const k = dayPhase().k; return k.includes('>') ? k.split('>')[1] : k; }
 function applyEnv() {
-  const st = env.apply(effectiveTime(), S.mode === 'title' ? 'clear' : save.settings.weather); // v50：開始畫面固定黃昏晴天，開車才用玩家的設定
+  const st = env.apply(effectiveTime(), S.mode === 'title' || (LOWQ && inGarage()) ? 'clear' : save.settings.weather); // v50：開始畫面固定黃昏晴天，開車才用玩家的設定
   setNight(st.night); setWet(st.wet); setSnow(st.snow ? 1 : 0);
   const wx = S.mode === 'title' ? 'clear' : save.settings.weather;
   if (S.mode === 'title') S.lights = true; // 海報畫面大燈亮著
@@ -895,6 +895,7 @@ function openGarage() {
   S.mode = 'garage'; S.v = 0; releaseAll();
   draft = { ...save.truck }; S.pending = null; S.gAng = 0.9; S.gRadius = 11; S.gHeight = 4.2; S.gAutoRotate = true; S.gFocus = { ...SHOWROOM_FOCI.overview };
   $('#rotateToggle').classList.add('active'); $('#rotateToggle').textContent = '⟳ 自動旋轉';
+  if (LOWQ) applyEnv();
   env.setIndoor(true); setWorldVisible(false); lampT = 0; camInit = false; S.revSel = false; refreshButtons();
   $('#garage').classList.remove('hidden'); $('#showroomHud').classList.remove('hidden'); $('#touch').classList.add('hidden'); $('#hud').classList.add('hidden'); $('#envPanel').classList.add('hidden');
   placeRig(); renderGarage(); Snd.click();
@@ -905,7 +906,7 @@ function closeGarage() {
   draft = { ...save.truck }; S.pending = null;
   const changed = S.rigCfg !== JSON.stringify(save.truck);
   S.mode = 'drive';
-  env.setIndoor(false); setWorldVisible(true); lampT = 0; camInit = false;
+  env.setIndoor(false); setWorldVisible(true); lampT = 0; camInit = false; if (LOWQ) applyEnv();
   if (changed) rebuildRig(save.truck); else placeRig();
   $('#garage').classList.add('hidden'); $('#showroomHud').classList.add('hidden'); $('#touch').classList.remove('hidden'); $('#hud').classList.remove('hidden');
 }
@@ -1614,13 +1615,14 @@ function updateCamera(dt) {
     if(!target || !target.visible){S.followFleetId=null;}
     else {const h=target.rotation.y, fx=Math.sin(h), fz=Math.cos(h);const want=new THREE.Vector3(target.position.x-fx*20,target.position.y+8,target.position.z-fz*20);const look=new THREE.Vector3(target.position.x+fx*7,target.position.y+2.4,target.position.z+fz*7);camPos.lerp(want,Math.min(1,dt*3.5));camLook.lerp(look,Math.min(1,dt*4));camera.position.copy(camPos);camera.lookAt(camLook);return;}
   }
+  if (!inGarage() && camera.view && camera.view.enabled) camera.clearViewOffset();
   const fx = Math.sin(S.heading), fz = Math.cos(S.heading);
   const want = new THREE.Vector3(), look = new THREE.Vector3();
   rig.windshield.forEach((w) => (w.visible = !(S.mode === 'drive' && S.cam === 2)));
   if (inGarage()) {
     const f = S.gFocus || SHOWROOM_FOCI.overview;
     const whole = f.x === 0 && f.z === 0 && f.y === 2.4, phoneG = window.innerHeight < 620 && window.innerWidth > window.innerHeight;
-    const tx = SHOWROOM.x + f.x, tz = SHOWROOM.z + 5 + f.z - (whole && phoneG ? 3.8 : 0), y = SHOWROOM.y; // 手機整車視角：對準車頭和拖車中間
+    const tx = SHOWROOM.x + f.x, tz = SHOWROOM.z + 5 + f.z - (whole && phoneG ? 3.2 : 0), y = SHOWROOM.y; // 手機整車視角：對準車頭和拖車中間
     const R = clamp(S.gRadius + (S.gTab === 'trailer' ? 1.5 : 0), 5.8, 21);
     if (S.gAutoRotate && !S.gDrag) S.gAng += dt * 0.105;
     want.set(tx + Math.sin(S.gAng) * R, y + S.gHeight, tz + Math.cos(S.gAng) * R);
@@ -1628,11 +1630,12 @@ function updateCamera(dt) {
     look.set(tx, y + f.y, tz);
     // v51：右邊被選單蓋住多少，鏡頭就往右移多少、退後多少，整台車才看得到
     const gp = $('#garage').getBoundingClientRect(), side = gp.height > window.innerHeight * 0.7, cover = side ? gp.width / window.innerWidth : 0, coverY = side ? 0 : gp.height / window.innerHeight;
-    const dirV = new THREE.Vector3().subVectors(want, look), dist0 = dirV.length(), hw = Math.tan((camera.fov * Math.PI) / 360) * camera.aspect, need = (whole ? (phoneG ? 13.5 : 5.2) : 3.4) / Math.max(0.2, hw * (1 - cover)), k2 = clamp(need / dist0, 1, Math.max(1, (phoneG ? 22 : 16) / dist0));
+    const dirV = new THREE.Vector3().subVectors(want, look), dist0 = dirV.length(), hw = Math.tan((camera.fov * Math.PI) / 360) * camera.aspect, need = (whole ? (phoneG ? 11.5 : 5.2) : 3.4) / Math.max(0.2, hw * (1 - cover)), k2 = clamp(need / dist0, 1, Math.max(1, (phoneG ? 22 : 16) / dist0));
     want.copy(look).addScaledVector(dirV, k2);
-    const dd = dist0 * k2, rightV = new THREE.Vector3().subVectors(look, want).cross(new THREE.Vector3(0, 1, 0)).normalize().multiplyScalar(hw * dd * cover), up = -Math.tan((camera.fov * Math.PI) / 360) * dd * coverY * 0.8;
-    if (phoneG) { want.x = clamp(want.x, SHOWROOM.x - 15.8, SHOWROOM.x + 15.8); want.z = clamp(want.z, SHOWROOM.z - 23, SHOWROOM.z + 23); } // 不要退到牆外面
-    want.add(rightV); look.add(rightV); if (phoneG) want.x = clamp(want.x, SHOWROOM.x - 16.4, SHOWROOM.x + 16.4); want.y += up; look.y += up; want.y = Math.max(want.y, SHOWROOM.y + 0.6);
+    if (phoneG) { want.x = clamp(want.x, SHOWROOM.x - 16.2, SHOWROOM.x + 16.2); want.z = clamp(want.z, SHOWROOM.z - 23, SHOWROOM.z + 23); } // 不要退到牆外面
+    const dd = dist0 * k2, up = -Math.tan((camera.fov * Math.PI) / 360) * dd * coverY * 0.8, gw = window.innerWidth, gh2 = window.innerHeight;
+    if (cover) camera.setViewOffset(gw, gh2, gw * cover / 2, 0, gw, gh2); else if (camera.view && camera.view.enabled) camera.clearViewOffset(); // 選單蓋住右邊：整個畫面往左平移
+    want.y += up; look.y += up; want.y = Math.max(want.y, SHOWROOM.y + 0.6);
   } else if (S.mode === 'title') {
     // v50：電影海報鏡頭：站在車頭斜前方低角度，慢慢晃；卡車在左、選單在右（直立手機卡車在上）
     const tall = window.innerWidth < window.innerHeight, sway = Math.sin(S.time * 0.16), ax = -fz, az = fx; // a＝往左
@@ -1959,6 +1962,7 @@ function frame(dt) {
   if (inGarage()) focus.set(SHOWROOM.x, SHOWROOM.y, SHOWROOM.z); else focus.set(S.x, S.y, S.z);
   updateCamera(dt);
   env.update(dt, focus, camera.position, !inGarage() && inTunnel(camera.position.x, camera.position.y, camera.position.z));
+  if (LOWQ && inGarage()) { env.hemi.intensity = Math.max(env.hemi.intensity, 1.6); scene.environmentIntensity = Math.max(scene.environmentIntensity, 0.55); } // 手機改裝廠燈少，補一點環境光（晚上才不會黑）
   if (S.mode === 'drive') updateHud(dt);
   updateCabScreens();
   env.setCabClip(document.body.classList.contains('cab-view'));
