@@ -428,12 +428,13 @@ export function buildHighway(root, ctx) {
   rg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   rg.setIndex(idx); rg.computeVertexNormals();
   // 三角形方向要朝上
-  const slopeMat = stdMat({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
+  const slopeMat = stdMat({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }); if (ctx.real) ctx.real(slopeMat);
   const slope = new THREE.Mesh(rg, slopeMat); slope.receiveShadow = true; slope.castShadow = true; root.add(slope);
 
   // ---- 路面 ----
   const bump = noiseBumpTex(5, 256, 0.8); bump.repeat.set(4, 8);
   const asphalt = pbrDetail(stdMat({ map: asphaltTex('highway'), bumpMap: bump, bumpScale: 1.2, roughness: 0.88 }), 'public/assets/roads/Road012A', 4, 8, 1.1); // v45：PBR 凹凸、粗糙度、環境遮蔽
+  if (ctx.wear) ctx.wear(asphalt); // v57：磨損效果
   ctx.wet(asphalt, 0.88, 0.12, new THREE.Color(0.55, 0.56, 0.6));
   const ct = concreteTex(); ct.repeat.set(1, 1);
   const padMat = pbrDetail(stdMat({ map: ct, roughness: 0.85 }), 'public/assets/textures/Concrete047A', 3, 3, 0.8);

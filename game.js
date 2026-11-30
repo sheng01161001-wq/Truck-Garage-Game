@@ -8,6 +8,8 @@ import { buildRig, setTruckLights, setTruckGLB, setTruckLow } from './js/truck.j
 import { loadTruckModels, status as MODEL_STATUS, failedModels, allModelsOk } from './js/modelLoader.js';
 import { loadEnv, envFailed, envStatus } from './js/envLoader.js';
 import { updateTrees } from './js/trees.js';
+import { updateGrass } from './js/grass.js';
+import { terrainReady } from './js/terrain.js';
 import { texturesReady } from './js/textures.js';
 import { updateScenery } from './js/scenery.js';
 import { createEnv } from './js/env.js';
@@ -18,7 +20,7 @@ import { drawCluster, drawDash, drawMinimap, computeRoute, drawWorldMap, mapBoun
 import { clamp, wrapAngle } from './js/util.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v56';
+const VERSION = 'v57';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -302,14 +304,14 @@ const canvas = $('#c');
 if (GPU.none) { gpuNotice(); $('#loadMsg').textContent = '這個瀏覽器開不了 3D 畫面'; throw new Error('沒有 WebGL2'); }
 const { renderer, Q: GQ } = createRenderer(canvas, QUAL); // v45：畫質設定集中在 js/graphics.js（GraphicsManager）
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 3000);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 3000); camera.layers.enable(1); // 第 1 層＝立體草，後照鏡不畫
 if (GPU.soft) renderer.setPixelRatio(0.5); // 沒有顯示卡：解析度減半
-const env = createEnv(renderer, scene, LOWQ); setTruckLow(LOWQ);
+const env = createEnv(renderer, scene, LOWQ, HIGH); setTruckLow(LOWQ);
 setupShadows(env.sun, GQ);
 // v47：場景模型（建築、工業、街道、樹木）先載好再蓋世界；載不到的那包會用程式畫的簡單場景，並在開始前明確告訴玩家
 await loadEnv({ onProgress: (k) => { $('#loadMsg').textContent = `載入寫實場景 ${Math.round(k * 100)}%`; } }).catch((e) => console.error('場景素材載入失敗', e));
 await new Promise((r) => setTimeout(r, 30)); // 讓「載入」文字先畫出來
-buildWorld(scene, HIGH ? 'high' : 'low', LOWQ);
+buildWorld(scene, HIGH ? 'high' : 'low', LOWQ, HIGH ? { grass: ULTRA ? 9000 : 5200, rad: ULTRA ? 52 : 40 } : null); // v57：寫實地表、立體草
 // 車流密度：少／中／多（多的時候路口會塞車）
 const DENSITY = { few: [10, 4], normal: [HIGH ? 22 : 14, HIGH ? 8 : 5], many: [HIGH ? 38 : 26, HIGH ? 12 : 8] }[save.settings.traffic] || [14, 5];
 if (GPU.soft) { DENSITY[0] = 4; DENSITY[1] = 2; }
@@ -1847,7 +1849,7 @@ if (save.settings.post !== false) postP = createPost(renderer, scene, camera, GQ
 // 數位後照鏡（駕駛座視角才顯示）：畫面左右上方各一個小畫面
 // 0、1＝主後照鏡；2、3＝下面的廣角鏡（看得比較寬、比較近，低畫質不畫）
 const MIRROR_N = LOWQ ? 2 : 4;
-const mirrorCams = [0, 1, 2, 3].slice(0, MIRROR_N).map((i) => new THREE.PerspectiveCamera(i < 2 ? 32 : 64, 1.3, 0.5, i < 2 ? (HIGH ? 600 : 250) : 160)); // 順暢模式看近一點，比較省
+const mirrorCams = [0, 1, 2, 3].slice(0, MIRROR_N).map((i) => new THREE.PerspectiveCamera(i < 2 ? 32 : 64, 1.3, 0.5, i < 2 ? (HIGH ? 380 : 250) : 140)); // 順暢模式看近一點，比較省
 const mirrorFrames = mirrorCams.map(() => document.createElement('div'));
 mirrorFrames.forEach((d, i) => { d.className = 'mirror-frame' + (i > 1 ? ' wide' : ''); d.innerHTML = `<span>${['左後', '右後', '左廣角', '右廣角'][i]}</span>`; document.body.appendChild(d); });
 let slV = null; window.addEventListener('resize', () => { slV = null; });
@@ -1875,7 +1877,7 @@ function renderMirrors() {
   document.body.classList.toggle('cab-view', show);
   document.body.classList.toggle('no-mirrors', save.settings.mirrors === false);
   if (!show || !rig.mirrorLocal || save.settings.mirrors === false) return;
-  const H = window.innerHeight, every = HIGH ? 2 : 3;
+  const H = window.innerHeight, every = 3;
   mirrorTick++;
   const auto = renderer.autoClear, shadowAuto = renderer.shadowMap.autoUpdate;
   renderer.shadowMap.autoUpdate = false; // 後照鏡不用重算陰影
@@ -2028,7 +2030,7 @@ function frame(dt) {
   if (rig.rainbowGlow) { const c = new THREE.Color().setHSL((S.time * 0.5) % 1, 1, 0.55); rig.glowMat.color.copy(c); rig.glowLight.color.copy(c); }
   // 紅綠燈、車流、路燈光
   updateTrafficLights(S.time);
-  updateWorldAnim(S.time, dt); if (!inGarage()) { updateTrees(camera.position); updateScenery(camera.position, dt); }
+  updateWorldAnim(S.time, dt); if (!inGarage()) { updateTrees(camera.position); updateGrass(camera.position, S.time); updateScenery(camera.position, dt); }
   updateDayCycle(dt);
   updateMeta(dt);
   updateSpray(dt);
@@ -2109,7 +2111,8 @@ function perfTick(realDt) {
   if (S.mode === 'title') return;
   prT += realDt; if (prT < 2) return;
   if (fpsEma > (IS_TOUCH ? 1 / 40 : 1 / 28) && pr > Math.min(prBase, Math.max(0.6, prBase * 0.55)) + 0.001) { pr = Math.max(Math.min(prBase, 0.6), pr - 0.1); prT = 0; applyPR(); }
-  else if (fpsEma > 1 / 22 && !LOWQ && !S.qWarned && prT > 4) { // 解析度降到底還是卡：問要不要降畫質
+  S.slowT = fpsEma > 1 / 22 ? (S.slowT || 0) + realDt : 0; // 要連續卡 8 秒才問（剛進遊戲的頓一下不算）
+  if (S.slowT > 8 && pr <= Math.min(prBase, Math.max(0.6, prBase * 0.55)) + 0.01 && !LOWQ && !S.qWarned) { // 解析度降到底還是卡：問要不要降畫質
     S.qWarned = true; $('#modelError').innerHTML = `<h3>🐢 畫面太卡了</h3><p>現在每秒只有 ${Math.max(1, Math.round(1 / fpsEma))} 格。要不要降低畫質？（進度會先存好，重新載入約 10 秒）</p><div class="opts"><button class="opt sel" data-me="lowq">降低畫質</button><button class="opt" data-me="envok">先不要</button></div>`; $('#modelError').classList.remove('hidden');
   }
   else if (fpsEma < 1 / 56 && pr < prBase && prT > 8) { pr = Math.min(prBase, pr + 0.1); prT = 0; applyPR(); }
@@ -2361,7 +2364,7 @@ async function warmUp() {
   const msg = (t) => { $('#loadMsg').textContent = t; }, wait = () => new Promise((r) => setTimeout(r, 0));
   try {
     msg('準備畫面…'); await wait(); if (postP) await Promise.race([postP, new Promise((r) => setTimeout(r, 6000))]);
-    await Promise.race([texturesReady(), new Promise((r) => setTimeout(r, 12000))]); await wait();
+    await Promise.race([Promise.all([texturesReady(), HIGH ? terrainReady() : 0]), new Promise((r) => setTimeout(r, 12000))]); await wait();
     scene.updateMatrixWorld(true); placeRig();
     renderer.setRenderTarget(post ? post.composer.renderTarget1 : null);
     const p = renderer.compileAsync(scene, camera); renderer.setRenderTarget(null);

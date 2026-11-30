@@ -36,6 +36,7 @@
 | public/assets/textures/Concrete047A/* | ambientCG — Concrete047A（https://ambientcg.com/view?id=Concrete047A） | CC0 |
 | public/assets/roads/Concrete034/*、PavingStones136/*（水泥場地、人行道） | ambientCG（https://ambientcg.com/view?id=Concrete034 、?id=PavingStones136） | CC0 |
 | public/assets/buildings/Tiles133A、Tiles139、PaintedPlaster017、CorrugatedSteel005（外牆磁磚、粉刷、鐵皮） | ambientCG（https://ambientcg.com/view?id=名稱） | CC0 |
+| public/assets/environment/Grass007、Ground037、Ground068、Rock030（草地、泥草、林地、岩石） | ambientCG（https://ambientcg.com/view?id=名稱） | CC0 |
 | textures/*.jpg（柏油、人行道、紅磚、草地） | Poly Haven（textures/LICENSE_PolyHaven.txt） | CC0 |
 
 ## HDRI 天空（環境光與反射）

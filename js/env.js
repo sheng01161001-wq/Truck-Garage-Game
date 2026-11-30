@@ -1,5 +1,6 @@
 // 天空、時間（白天／黃昏／晚上／自動日夜循環）、天氣（晴／雨／霧／雪）、雨滴、雪花
 import * as THREE from 'three';
+import { installCascade } from './graphics.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { rng } from './util.js';
 
@@ -10,7 +11,7 @@ const TIMES = {
   night: { elev: -14, azim: 200, lightElev: 42, sunColor: 0x9fb4ff, sunI: 0.32, hemiSky: 0x2a3658, hemiGround: 0x0c0e12, hemiI: 0.45, turb: 1.5, ray: 0.4, mie: 0.003, mieG: 0.7, exposure: 0.75, fog: 0x0c1322, envI: 0.25, night: 1 },
 };
 
-export function createEnv(renderer, scene, noHdr = false) {
+export function createEnv(renderer, scene, noHdr = false, far = false) {
   const sky = new Sky(); sky.scale.setScalar(2000); sky.renderOrder = -2; scene.add(sky);
   const envScene = new THREE.Scene(); const envSky = new Sky(); envSky.scale.setScalar(2000); envScene.add(envSky);
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -36,6 +37,23 @@ export function createEnv(renderer, scene, noHdr = false) {
   Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 400 });
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
   scene.add(sun, sun.target);
+  // v57：HIGH／ULTRA 第二層陰影：涵蓋 520 公尺，每 6 格更新一次
+  let sun2 = null, farTick = 0;
+  if (far) {
+    installCascade(); Object.assign(sun.shadow.camera, { left: -46, right: 46, top: 46, bottom: -46 });
+    sun2 = new THREE.DirectionalLight(0xffffff, 1); sun2.castShadow = true; sun2.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun2.shadow.camera, { left: -260, right: 260, top: 260, bottom: -260, near: 1, far: 900 }); sun2.shadow.bias = -0.0006; sun2.shadow.normalBias = 0.35; sun2.shadow.autoUpdate = false; sun2.shadow.needsUpdate = true;
+    scene.add(sun2, sun2.target);
+  }
+  // 影子跟著車走時對齊到陰影格子，邊緣才不會一直閃
+  const _sr = new THREE.Vector3(), _su = new THREE.Vector3(), _sp = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+  function snapTo(light, focus, dist) {
+    const tex = (light.shadow.camera.right - light.shadow.camera.left) / light.shadow.mapSize.x;
+    _sr.crossVectors(_up, lightDir).normalize(); _su.crossVectors(lightDir, _sr);
+    const a = focus.dot(_sr), b = focus.dot(_su);
+    _sp.copy(focus).addScaledVector(_sr, Math.round(a / tex) * tex - a).addScaledVector(_su, Math.round(b / tex) * tex - b);
+    light.position.copy(_sp).addScaledVector(lightDir, dist); light.target.position.copy(_sp); light.target.updateMatrixWorld();
+  }
   const sunDir = new THREE.Vector3(), lightDir = new THREE.Vector3();
 
   // 星星
@@ -116,7 +134,7 @@ export function createEnv(renderer, scene, noHdr = false) {
     sun.intensity = P.sunI * (storm ? 0.12 : rainy ? 0.25 : foggy ? 0.45 : snowy ? 0.4 : over ? 0.4 : 1);
     hemi.color.set(P.hemiSky); hemi.groundColor.set(P.hemiGround);
     hemi.intensity = P.hemiI * (storm ? 0.7 : rainy ? 0.85 : snowy ? 1.25 : over ? 1.15 : 1);
-    renderer.toneMappingExposure = P.exposure * (storm ? 0.72 : rainy ? 0.85 : over ? 0.92 : 1);
+    renderer.toneMappingExposure = (P.exposure * (storm ? 0.72 : rainy ? 0.85 : over ? 0.92 : 1)) * (far && time === 'day' ? 1.28 : far && P.night < 0.3 ? 1.12 : 1);
     const fc = new THREE.Color(P.fog);
     if (rainy) fc.lerp(new THREE.Color(time === 'night' ? 0x0a0d12 : 0x7d8792), 0.6);
     if (foggy) fc.lerp(new THREE.Color(time === 'night' ? 0x1a1e24 : 0xc4c8cc), 0.75);
@@ -159,8 +177,8 @@ export function createEnv(renderer, scene, noHdr = false) {
 
   // covered＝鏡頭在隧道裡：天空光變暗、不下雨
   function update(dt, focus, cam, covered = false) {
-    sun.position.copy(focus).addScaledVector(lightDir, 200);
-    sun.target.position.copy(focus);
+    snapTo(sun, focus, 200);
+    if (sun2) { if (farTick++ % 6 === 0) { snapTo(sun2, focus, 450); sun2.shadow.needsUpdate = true; } }
     const c0 = state.cov || 0;
     state.cov = c0 + ((covered ? 1 : 0) - c0) * Math.min(1, dt * 3);
     // v37：大雨打雷閃電（每 6～18 秒一次；過一下才聽到雷聲）

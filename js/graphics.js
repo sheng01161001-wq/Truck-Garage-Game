@@ -2,6 +2,27 @@
 // 畫質：ultra（極致）／high（高）／mid（中）／low（低）。HDRI 環境光在 js/env.js（每個時段自己的 HDRI）。
 import * as THREE from 'three';
 
+// v57：兩層陰影（近的細、遠的大）。第 2 盞太陽只拿來算遠處的影子，不另外照亮；只有場景裡剛好兩盞太陽（HIGH／ULTRA）才走這段
+export function installCascade() {
+  const k = 'lights_fragment_begin', src = THREE.ShaderChunk[k]; if (src.includes('CASCADE2')) return;
+  const a = src.indexOf('#pragma unroll_loop_start', src.indexOf('NUM_DIR_LIGHTS > 0')), b = src.indexOf('#pragma unroll_loop_end', a) + '#pragma unroll_loop_end'.length;
+  THREE.ShaderChunk[k] = src.slice(0, a) + `#if NUM_DIR_LIGHTS == 2 && defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 2 // CASCADE2
+	directionalLight = directionalLights[ 0 ];
+	getDirectionalLightInfo( directionalLight, directLight );
+	if ( directLight.visible && receiveShadow ) {
+		vec3 c0 = vDirectionalShadowCoord[ 0 ].xyz / vDirectionalShadowCoord[ 0 ].w, e0 = abs( c0 * 2.0 - 1.0 );
+		float edge = max( max( e0.x, e0.y ), e0.z ), m = smoothstep( 0.82, 0.98, edge ), sh = 1.0;
+		if ( m < 1.0 ) { directionalLightShadow = directionalLightShadows[ 0 ]; sh = getShadow( directionalShadowMap[ 0 ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ 0 ] ); }
+		if ( m > 0.0 ) { directionalLightShadow = directionalLightShadows[ 1 ]; sh = mix( sh, getShadow( directionalShadowMap[ 1 ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ 1 ] ), m ); }
+		directLight.color *= sh;
+	}
+	RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+	#else
+	` + src.slice(a, b) + `
+	#endif
+` + src.slice(b);
+}
+
 export const QUALITY = {
   ultra: { pr: 2, shadow: 4096, ssao: true, ssaoSamples: 16, ssaoBlend: 0.75, bloom: true, dof: true, msaa: 4, postPR: 2, label: 'ULTRA' },
   high: { pr: 2, shadow: 2048, ssao: true, ssaoSamples: 12, ssaoBlend: 0.6, bloom: true, dof: false, msaa: 4, postPR: 1.5, label: 'HIGH' },
@@ -71,7 +92,7 @@ export async function createPost(renderer, scene, camera, Q) {
   }
   composer.addPass(new OutputPass());
   const vignette = new ShaderPass(VignetteShader); // 暗角：畫面四周稍微暗一點，像電影鏡頭
-  vignette.uniforms.offset.value = 1.0; vignette.uniforms.darkness.value = 1.15;
+  vignette.uniforms.offset.value = 1.0; vignette.uniforms.darkness.value = 0.92;
   composer.addPass(vignette);
   return { composer, gtao, bloom, vignette, bokeh, slow: 0, setSize(a, b) { composer.setSize(a, b); } };
 }

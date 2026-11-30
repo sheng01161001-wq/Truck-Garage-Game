@@ -11,6 +11,8 @@ import { nearStruct, buildElevated } from './elevated.js';
 import { ENV } from './envLoader.js';
 import { initScenery, setSceneryNight, place, scatter, has, sizeOf } from './scenery.js';
 import { buildTrees } from './trees.js';
+import { terrainMat as groundTex, roadWear, roadDecals } from './terrain.js';
+import { buildGrass } from './grass.js';
 
 export const ROADS = [-400, -240, -80, 80, 240, 400];
 export const ROAD_W = 14;
@@ -161,7 +163,7 @@ function mesh(geo, mat, x, y, z, parent, { cast = true, recv = true, ry = 0 } = 
   const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = cast; m.receiveShadow = recv; parent.add(m); return m;
 }
 
-export function buildWorld(scene, quality, low = false) { // low＝LOW 畫質（手機）
+export function buildWorld(scene, quality, low = false, real = null) { // real＝{ grass, rad }：HIGH／ULTRA 的寫實地表 // low＝LOW 畫質（手機）
   const root = new THREE.Group(); scene.add(root);
   const R = rng(2024); worldRoot = root; setLowTex(quality === 'low' && low);
   initScenery({ low, addSnow, night: (mat, on) => nightMats.push({ mat, on }) });
@@ -181,14 +183,16 @@ export function buildWorld(scene, quality, low = false) { // low＝LOW 畫質（
   }
   tg.setAttribute('color', new THREE.BufferAttribute(cols, 3)); tg.computeVertexNormals();
   const terrainMat = stdMat({ vertexColors: true, roughness: 0.95 });
+  if (real) groundTex(terrainMat, 'hill', addSnow);
   mesh(tg, terrainMat, 0, 0, 0, root, { cast: false });
 
   // 地面草地（遊戲區）
   const gt = grassTex(); gt.repeat.set(70, 70);
   const groundMat = stdMat({ map: gt, roughness: 0.95 });
   // 實拍草地的凹凸細節（照片偏乾黃，所以顏色仍用程式畫的綠草，只借照片的立體感；照片 15 公尺見方 → 重複 72 次）
-  photoDetail(groundMat, 'aerial_grass_rock', 72, 72, 0.6);
+  if (!real) photoDetail(groundMat, 'aerial_grass_rock', 72, 72, 0.6);
   wetMats.push({ mat: groundMat, dry: 0.95, wet: 0.6, dryColor: new THREE.Color(1, 1, 1), wetColor: new THREE.Color(0.75, 0.78, 0.75) });
+  if (real) groundTex(groundMat, 'ground', addSnow);
   const ground = mesh(new THREE.PlaneGeometry(1080, 1080), groundMat, 0, 0, 0, root, { cast: false }); ground.rotation.x = -Math.PI / 2;
 
   // ---------- v27：西邊的海、沙灘、貨輪 ----------
@@ -257,6 +261,7 @@ export function buildWorld(scene, quality, low = false) { // low＝LOW 畫質（
     const m = stdMat({ map: t, bumpMap: bump, bumpScale: 1.2, roughness: 0.88 });
     pbrDetail(m, 'public/assets/roads/Road012A', 4, 8, 1.1);   // v45：ambientCG 磨損柏油的凹凸、粗糙度、環境遮蔽（照片 3.5 公尺見方）
     wetMats.push({ mat: m, dry: 0.88, wet: 0.12, dryColor: new THREE.Color(1, 1, 1), wetColor: new THREE.Color(0.55, 0.56, 0.6) });
+    if (real) roadWear(m, kind === 'plain' ? 0 : ROAD_W, addSnow);
     roadMat[kind] = m;
   }
   const lineKind = (r) => (Math.abs(r) >= 240 ? 'highway' : 'city');
@@ -719,7 +724,7 @@ export function buildWorld(scene, quality, low = false) { // low＝LOW 畫質（
   // ---------- 城外國道、收費站、隧道、林場 ----------
   const lampSpots = [];
   buildHighway(root, {
-    stdMat, colorAt: terrainColor, bayMat, lamps: lampSpots, quality,
+    stdMat, real: real ? (m) => groundTex(m, 'hill', addSnow) : null, wear: real ? (m) => roadWear(m, 0, addSnow) : null, colorAt: terrainColor, bayMat, lamps: lampSpots, quality,
     wet: (mat, dry, wet, wetColor) => wetMats.push({ mat, dry, wet, dryColor: mat.color.clone(), wetColor }),
     night: (mat, on) => nightMats.push({ mat, on }),
   });
@@ -897,6 +902,20 @@ export function buildWorld(scene, quality, low = false) { // low＝LOW 畫質（
     }
   }
 
+  // v57：路面裂縫補丁油漬、路邊立體草
+  if (real) {
+    const rr = rng(5757), spots = [];
+    for (const line of ROADS) for (const ax of ['z', 'x']) for (let a = -452; a < 452; a += 5 + rr() * 11) {
+      const o = line + (rr() * 2 - 1) * 6.2, x = ax === 'z' ? o : a, z = ax === 'z' ? a : o; if (!nearStruct(x, z, 1)) spots.push({ x, z, ry: ax === 'z' ? 0 : Math.PI / 2 });
+    }
+    roadDecals(root, spots, addSnow);
+    buildGrass(root, { addSnow, boxes, max: real.grass, rad: real.rad, ok: (x, z) => {
+      if (Math.abs(x) > 458 || Math.abs(z) > 458 || surfaceAt(x, z) !== 'grass' || nearStruct(x, z, 1.5)) return false;
+      if (ROADS.some((r) => { const m = Math.abs(r) === 80 ? 11.4 : 8.4; return Math.abs(x - r) < m || Math.abs(z - r) < m; })) return false;
+      if ([[105, -280], [215, -282], [118, -205], [205, -205]].some(([fx, fz]) => Math.abs(x - fx) < 18.5 && Math.abs(z - fz) < 13.5)) return false; // 農田
+      return Math.hypot(x - GAS.x, z - GAS.z) > 23;
+    } });
+  }
   // v45：靜態物件合併（同材質、同 200 公尺一區合成一個，畫面外照樣不畫）：繪製次數從幾千次降到幾百次
   if (showroomG) batchStatic(showroomG, new Set());
   const skip = new Set([showroomG, ...anim.blades, ...anim.smoke, ...puddles, ...GATES.map((g) => g.mesh).filter(Boolean)]);
