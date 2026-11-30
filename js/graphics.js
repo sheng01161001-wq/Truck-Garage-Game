@@ -9,6 +9,16 @@ export const QUALITY = {
   low: { pr: 1.5, shadow: 0, ssao: false, bloom: false, dof: false, msaa: 0, postPR: 1, label: 'LOW' },
 };
 
+// v56：這個瀏覽器用什麼在畫 3D。soft＝沒用到顯示卡（硬體加速被關掉，全靠 CPU，會像當機）；weak＝內建顯示卡
+export function gpuInfo() {
+  const mk = (o) => { try { return document.createElement('canvas').getContext('webgl2', o); } catch (e) { return null; } };
+  const gl = mk({ powerPreference: 'high-performance' }); if (!gl) return { name: '', none: true, soft: true, weak: true };
+  const x = gl.getExtension('WEBGL_debug_renderer_info'), name = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+  const strict = mk({ powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true });
+  const soft = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(name) || (!strict && !/NVIDIA|GeForce|AMD|Radeon|Intel|Apple|Adreno|Mali|PowerVR/i.test(name)); // 名字看得出是真顯示卡就不算（第二個畫面可能只是記憶體不夠開不起來）
+  for (const g of [gl, strict]) g?.getExtension('WEBGL_lose_context')?.loseContext();
+  return { name, soft, weak: soft || (/Intel/i.test(name) && !/Arc/i.test(name)) };
+}
 export function createRenderer(canvas, quality) {
   const Q = QUALITY[quality] || QUALITY.high;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality !== 'low' || window.devicePixelRatio < 2, powerPreference: 'high-performance' });

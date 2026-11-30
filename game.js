@@ -11,14 +11,14 @@ import { updateTrees } from './js/trees.js';
 import { texturesReady } from './js/textures.js';
 import { updateScenery } from './js/scenery.js';
 import { createEnv } from './js/env.js';
-import { createRenderer, setupShadows, createPost, updatePost } from './js/graphics.js';
+import { gpuInfo, createRenderer, setupShadows, createPost, updatePost } from './js/graphics.js';
 import { createTraffic } from './js/traffic.js';
 import { Snd } from './js/audio.js';
 import { drawCluster, drawDash, drawMinimap, computeRoute, drawWorldMap, mapBounds } from './js/hud.js';
 import { clamp, wrapAngle } from './js/util.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v55';
+const VERSION = 'v56';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -294,11 +294,16 @@ if (!save.flags.q32) { if (save.settings.quality === 'low') save.settings.qualit
 if (PHONE && !save.flags.q51) { save.settings.quality = 'low'; save.flags.q51 = true; persist(); }
 // v32：畫質三段　高＝全部效果／中＝柔和陰影＋發光暗角（不做角落陰影）／低＝不做後製、不做陰影
 // v43：ULTRA＝高畫質再加 4096 陰影、更細的環境光遮蔽、景深、2 倍解析度
-const QUAL = save.settings.quality, ULTRA = QUAL === 'ultra', HIGH = QUAL === 'high' || ULTRA, LOWQ = QUAL === 'low';
+// v56：沒用到顯示卡（瀏覽器硬體加速關著）→ 這次一律用 LOW（不改存檔）；內建顯示卡第一次自動改 LOW
+const GPU = gpuInfo();
+if (!PHONE && GPU.weak && !GPU.soft && !save.flags.q56) { save.settings.quality = 'low'; save.flags.q56 = true; persist(); }
+const QUAL = GPU.soft ? 'low' : save.settings.quality, ULTRA = QUAL === 'ultra', HIGH = QUAL === 'high' || ULTRA, LOWQ = QUAL === 'low';
 const canvas = $('#c');
+if (GPU.none) { gpuNotice(); $('#loadMsg').textContent = '這個瀏覽器開不了 3D 畫面'; throw new Error('沒有 WebGL2'); }
 const { renderer, Q: GQ } = createRenderer(canvas, QUAL); // v45：畫質設定集中在 js/graphics.js（GraphicsManager）
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 3000);
+if (GPU.soft) renderer.setPixelRatio(0.5); // 沒有顯示卡：解析度減半
 const env = createEnv(renderer, scene, LOWQ); setTruckLow(LOWQ);
 setupShadows(env.sun, GQ);
 // v47：場景模型（建築、工業、街道、樹木）先載好再蓋世界；載不到的那包會用程式畫的簡單場景，並在開始前明確告訴玩家
@@ -307,7 +312,8 @@ await new Promise((r) => setTimeout(r, 30)); // 讓「載入」文字先畫出�
 buildWorld(scene, HIGH ? 'high' : 'low', LOWQ);
 // 車流密度：少／中／多（多的時候路口會塞車）
 const DENSITY = { few: [10, 4], normal: [HIGH ? 22 : 14, HIGH ? 8 : 5], many: [HIGH ? 38 : 26, HIGH ? 12 : 8] }[save.settings.traffic] || [14, 5];
-if (LOWQ) { DENSITY[0] = Math.round(DENSITY[0] * 0.65); DENSITY[1] = Math.max(2, Math.round(DENSITY[1] * 0.6)); }
+if (GPU.soft) { DENSITY[0] = 4; DENSITY[1] = 2; }
+else if (LOWQ) { DENSITY[0] = Math.round(DENSITY[0] * 0.65); DENSITY[1] = Math.max(2, Math.round(DENSITY[1] * 0.6)); }
 const traffic = createTraffic(scene, DENSITY[0], DENSITY[1]);
 
 let lampT = 0;
@@ -686,6 +692,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'KeyJ') toggleRetarder();
 });
 window.addEventListener('keyup', (e) => { if (KEYMAP[e.code]) input[KEYMAP[e.code]] = false; });
+document.addEventListener('visibilitychange', () => { if (document.hidden) wasHidden = true; });
 function releaseAll() { for (const k in input) input[k] = false; stickReset(); document.querySelectorAll('.tc').forEach((b) => b.classList.remove('on')); }
 window.addEventListener('blur', releaseAll);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { persist(); releaseAll(); Snd.suspend(); } else Snd.resume(); });
@@ -1969,11 +1976,12 @@ function updateCabScreens() {
 window.addEventListener('resize', resize);
 const clock = new THREE.Clock();
 const focus = new THREE.Vector3();
-let warm = false;
+let warm = false, wasHidden = false;
 function loop() {
   const raw = clock.getDelta();
   if (!warm) { requestAnimationFrame(loop); return; } // v51：還在準備畫面，先不畫（不然會卡住不動）
-  if (raw < 1) perfTick(raw); // 切到別的分頁回來那一格不算
+  if (document.hidden) wasHidden = true; else if (wasHidden) wasHidden = false; // 切到別的分頁回來那一格不算
+  else if (raw < 5) perfTick(Math.min(raw, 0.5)); // 一格超過 1 秒也要算進去（越卡越要降）
   frame(Math.min(raw, 0.05));
   requestAnimationFrame(loop);
 }
@@ -2100,8 +2108,10 @@ function perfTick(realDt) {
   $('#fpsBox').classList.toggle('hidden', !save.settings.fps);
   if (S.mode === 'title') return;
   prT += realDt; if (prT < 2) return;
-  if (fpsEma > (IS_TOUCH ? 1 / 40 : 1 / 28) && pr > Math.max(0.6, prBase * 0.55)) { pr = Math.max(0.6, pr - 0.1); prT = 0; applyPR(); }
-  else if (fpsEma > 1 / 24 && HIGH && !S.qWarned && S.time > 30) { S.qWarned = true; toast(`畫面有點卡：可以到「⚙️ 設定」把畫質調低一級（目前 ${ULTRA ? 'ULTRA' : 'HIGH'}）`, 4000); }
+  if (fpsEma > (IS_TOUCH ? 1 / 40 : 1 / 28) && pr > Math.min(prBase, Math.max(0.6, prBase * 0.55)) + 0.001) { pr = Math.max(Math.min(prBase, 0.6), pr - 0.1); prT = 0; applyPR(); }
+  else if (fpsEma > 1 / 22 && !LOWQ && !S.qWarned && prT > 4) { // 解析度降到底還是卡：問要不要降畫質
+    S.qWarned = true; $('#modelError').innerHTML = `<h3>🐢 畫面太卡了</h3><p>現在每秒只有 ${Math.max(1, Math.round(1 / fpsEma))} 格。要不要降低畫質？（進度會先存好，重新載入約 10 秒）</p><div class="opts"><button class="opt sel" data-me="lowq">降低畫質</button><button class="opt" data-me="envok">先不要</button></div>`; $('#modelError').classList.remove('hidden');
+  }
   else if (fpsEma < 1 / 56 && pr < prBase && prT > 8) { pr = Math.min(prBase, pr + 0.1); prT = 0; applyPR(); }
 }
 function applyPR() { renderer.setPixelRatio(pr); if (post) post.composer.setPixelRatio(Math.min(pr, GQ.postPR)); resize(); }
@@ -2226,6 +2236,7 @@ function renderMenu() {
   } else if (menuTab === 'settings') {
     h += `<div class="set-row"><span>音量</span><input type="range" min="0" max="100" value="${Math.round((save.settings.volume ?? 1) * 100)}" data-vol></div>
       <div class="set-row"><span>畫質（換了會重新載入）</span><div class="opts">${opt('quality', 'ultra', 'ULTRA 極致')}${opt('quality', 'high', 'HIGH 高')}${opt('quality', 'mid', 'MEDIUM 中')}${opt('quality', 'low', 'LOW 低')}</div></div>
+      ${GPU.soft ? '<div class="studio-note">⚠️ 瀏覽器沒有用到顯示卡，這次固定用 LOW。打開瀏覽器的「硬體加速」後才能調高。</div>' : ''}
       ${modelStatusHtml()}
       <div class="set-row"><span>卡車模型</span><div class="opts">${opt('glb', true, '寫實模型')}${opt('glb', false, '簡單模型')}</div></div>
       <div class="set-row"><span>光影後製（高、中畫質才有）</span><div class="opts">${opt('post', true, '開')}${opt('post', false, '關（比較順）')}</div></div>
@@ -2332,6 +2343,13 @@ rebuildRig(save.truck);
 // v46：寫實模型先載好才能開始（不會先看到方塊車）；載不到就明確顯示哪個檔、什麼原因，由玩家決定重試或用簡單模型
 let modelsReady = save.settings.glb === false;
 const hideRig = (h) => { S.hideRig = h; placeRig(); };
+function gpuNotice() { // 沒用到顯示卡：清楚講原因和怎麼開
+  if (!GPU.soft) return;
+  const edge = /Edg\//.test(navigator.userAgent), fx = /Firefox\//.test(navigator.userAgent);
+  const steps = fx ? '選單 → 設定 → 一般 → 效能 → 取消「使用建議的效能設定」→ 勾「可用時使用硬體加速」→ 重開瀏覽器' : `網址列打 <b>${edge ? 'edge' : 'chrome'}://settings/system</b> → 打開「<b>${edge ? '可用時使用圖形加速' : '使用圖形加速功能（硬體加速）'}</b>」→ 按「<b>重新啟動</b>」`;
+  $('#modelError').innerHTML = `<h3>⚠️ 瀏覽器沒有用到顯示卡</h3><p>所以會很卡、像當機。遊戲先用最輕的畫面撐著。打開硬體加速就會順：</p><p>${steps}</p><p><small>目前：${escapeHtml(GPU.name || '沒有 3D 支援')}</small></p><div class="opts"><button class="opt sel" data-me="envok">知道了，先這樣玩</button></div>`;
+  $('#modelError').classList.remove('hidden');
+}
 function envNotice() { // 場景素材沒載到：明確顯示，不偷偷換成簡單場景
   const f = envFailed(); if (!f.length) return;
   $('#modelError').innerHTML = `<h3>⚠️ 有場景模型載入失敗</h3><p>下面這些現在是<b>簡單場景</b>：</p><ul>${f.map((x) => `<li><b>${escapeHtml(x.name)}</b><small>${escapeHtml(x.error)}</small></li>`).join('')}</ul><div class="opts"><button class="opt sel" data-me="reload">🔄 重新載入遊戲</button><button class="opt" data-me="envok">先這樣玩</button></div>`;
@@ -2356,7 +2374,7 @@ async function warmUp() {
 async function bootModels() {
   modelsReady = false; $('#modelError').classList.add('hidden'); $('#startBtn').disabled = true;
   const ok = await loadTruckModels({ lite: LOWQ, onProgress: (k) => { $('#loadMsg').textContent = `載入寫實卡車模型 ${Math.round(k * 100)}%`; } });
-  if (ok) { modelsReady = true; S.hideRig = false; rebuildRig(inGarage() ? draft : save.truck); await warmUp(); $('#loadMsg').textContent = ''; $('#startBtn').disabled = false; envNotice(); if (window.__autoStart) { window.__autoStart = false; startDriving(true); } return true; }
+  if (ok) { modelsReady = true; S.hideRig = false; rebuildRig(inGarage() ? draft : save.truck); await warmUp(); $('#loadMsg').textContent = ''; $('#startBtn').disabled = false; gpuNotice(); envNotice(); if (window.__autoStart) { window.__autoStart = false; startDriving(true); } return true; }
   const f = failedModels(); $('#loadMsg').textContent = '';
   $('#modelError').innerHTML = `<h3>❌ 寫實卡車模型載入失敗</h3><p>下面的檔案沒有載到，所以現在<b>不是</b>寫實模型：</p><ul>${f.map((x) => `<li><b>${escapeHtml(x.name)}</b><small>${escapeHtml(x.error)}</small></li>`).join('')}</ul><div class="opts"><button class="opt sel" data-me="retry">🔄 重新載入</button><button class="opt" data-me="simple">先用簡單模型玩</button></div>`;
   $('#modelError').classList.remove('hidden'); return false;
@@ -2365,6 +2383,7 @@ $('#modelError').addEventListener('click', (e) => {
   const b = e.target.closest('[data-me]'); if (!b) return;
   if (b.dataset.me === 'retry') { bootModels(); return; }
   if (b.dataset.me === 'reload') { persist(); location.reload(); return; }
+  if (b.dataset.me === 'lowq') { save.settings.quality = ULTRA ? 'high' : HIGH ? 'mid' : 'low'; persist(); location.reload(); return; }
   if (b.dataset.me === 'envok') { $('#modelError').classList.add('hidden'); return; }
   modelsReady = true; S.hideRig = false; warm = true; setTruckGLB(false); rebuildRig(save.truck); $('#modelError').classList.add('hidden'); $('#startBtn').disabled = false; $('#simpleBadge').classList.remove('hidden'); envNotice(); if (window.__autoStart) { window.__autoStart = false; startDriving(true); }
 });
