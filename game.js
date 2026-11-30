@@ -18,7 +18,7 @@ import { drawCluster, drawDash, drawMinimap, computeRoute, drawWorldMap, mapBoun
 import { clamp, wrapAngle } from './js/util.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v54';
+const VERSION = 'v55';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -770,10 +770,9 @@ function toggleCruise() {
   if (!S.engineOn || S.v < 8) { toast('時速 30 以上才能開定速巡航', 1300); return; }
   S.cruise = S.v; toast(`🚀 定速巡航：${Math.round(S.v * 3.6)} km/h（踩煞車取消）`, 1600); refreshButtons();
 }
-// v51：倒車鍵（Z）：停著按一下進倒檔，再按一下回前進檔
+// v51：倒車鍵（Z）：按一下進倒檔，再按一下回前進檔。v55：行駛中隨時可以按（踩油門會先自動減速，停了就往新的方向走）
 function toggleReverse() {
-  if (Math.abs(S.v) > 1.2) { toast('先踩煞車停下來，再按倒車', 1200); return; }
-  S.revSel = !S.revSel; S.gear = S.revSel ? -1 : 1; S.revHold = 0; S.v = 0; Snd.shift(); refreshButtons(); toast(S.revSel ? '🔙 倒車檔：踩油門往後退' : '前進檔', 1100);
+  S.revSel = !S.revSel; S.gear = S.revSel ? -1 : 1; S.revHold = 0; S.cruise = 0; Snd.shift(); refreshButtons(); toast(S.revSel ? '🔙 倒車檔：踩油門往後退' : '前進檔', 1100);
 }
 function toggleWipers() { S.wipers = !S.wipers; Snd.click(); refreshButtons(); }
 // 排氣煞車（引擎煞車）：放開油門時幫忙減速，下坡比較不用一直踩煞車
@@ -790,11 +789,10 @@ function toggleGearbox() {
 }
 function manualShift(dir) {
   if (save.settings.gearbox !== 'manual' || S.shiftT > 0) return;
-  // v40：手排 R ↔ N ↔ 1～12（倒檔、空檔要停著才換）
+  // v40：手排 R ↔ N ↔ 1～12（v55：隨時可換）
   if (S.gear <= 0 || (S.gear === 1 && dir < 0)) {
     const ng0 = clamp(S.gear + dir, -1, 1);
-    if (ng0 === -1 && Math.abs(S.v) > 0.5) { toast('要停下來才能打倒檔', 1000); return; }
-    S.gear = ng0; S.shiftT = 0.25; Snd.shift(); toast(ng0 === 0 ? '空檔 N' : ng0 < 0 ? '倒檔 R' : '1 檔', 700); return;
+    S.gear = ng0; S.revSel = ng0 < 0; refreshButtons(); S.shiftT = 0.25; Snd.shift(); toast(ng0 === 0 ? '空檔 N' : ng0 < 0 ? '倒檔 R' : '1 檔', 700); return;
   }
   const ng = clamp(S.gear + dir, 1, GEARS.length); if (ng === S.gear) return;
   // 降檔後轉速太高會傷引擎：不讓降
@@ -1366,10 +1364,11 @@ function drive(dt) {
   // 倒車：停住後按住煞車 0.3 秒
   if (!S.touchDrive && S.gear > 0 && Math.abs(S.v) < 0.3 && input.down && !input.up) { S.revHold += dt; if (S.revHold > 0.3) { S.gear = -1; Snd.shift(); } } else if (S.gear > 0) S.revHold = 0;
   if (S.gear < 0 && !S.revSel && input.up && Math.abs(S.v) < 0.3) { S.gear = 1; S.revHold = 0; Snd.shift(); }
-  if (S.revSel && S.gear >= 0 && Math.abs(S.v) < 0.5) { S.gear = -1; S.revHold = 0; }
+  if (S.revSel && S.gear >= 0) { S.gear = -1; S.revHold = 0; }
   const rev = S.gear < 0, rs = rev && S.revSel; // v51：按了「倒車」鍵：油門＝往後、煞車＝煞車
   const accelPedal = rev && !rs ? brkIn : S.thr;
   const brakePedal = rev && !rs ? (input.up ? 1 : 0) : brkIn;
+  const wrongWay = (rev && S.v > 0.2) || (S.gear > 0 && S.v < -0.2); S.wrongBrake = wrongWay && accelPedal > 0.05; // v55：檔位和車子走的方向相反：油門先當煞車
   // 轉速
   const neutral = S.gear === 0; // v40：手排的空檔 N
   const manualBox = save.settings.gearbox === 'manual', startG = S.grade > 0.04 ? (mass < 15000 ? 3 : 1) : mass < 15000 ? 4 : mass < 30000 ? 3 : 2; // v49：自排依重量、坡度決定起步檔
@@ -1378,6 +1377,7 @@ function drive(dt) {
   let rpm = wheelRpm * ratio * FINAL;
   if (neutral) rpm = 600 + accelPedal * 1600; // 空檔踩油門只會空轉
   else if (rpm < 600 + accelPedal * 700 && (rev || S.gear <= (manualBox ? 2 : startG))) rpm = 600 + accelPedal * 700 * (1 - Math.min(1, rpm / 1300)) + rpm * 0.5; // 離合器半聯結
+  if (wrongWay) rpm = 600 + accelPedal * 500;
   rpm = Math.max(600, rpm);
   if (!S.engineOn) rpm = S.crank > 0 ? 180 + Math.sin(S.time * 40) * 60 : 0; // 熄火（發動中＝起動馬達轉）
   S.rpm += (rpm - S.rpm) * Math.min(1, dt * 8);
@@ -1387,7 +1387,7 @@ function drive(dt) {
     if (Math.abs(S.v) < 0.5 && S.gear > 2 && accelPedal > 0) { S.gear = 1; Snd.shift(); } // 手排停下來忘記降檔：自動退到 1 檔（不會熄火）
     if (neutral && accelPedal > 0.3 && !S.hint) S.hint = '現在是空檔 N：按 Shift（＋）打進 1 檔';
   }
-  else if (!rev) {
+  else if (!rev && !wrongWay) {
     // v49：輕車可以跳檔（換完轉速還在有力的範圍就多跳一檔），換檔 0.2 秒；重車、上坡一檔一檔換
     const rpmIn = (g) => wheelRpm * GEARS[g - 1] * FINAL, keep = mass > 30000 || S.grade > 0.02 ? 1200 : 1010;
     const coast = S.retarder && !input.up && !S.cruise && S.v > 3; // 排氣煞車：保持高轉速才有煞車力（下坡控速）
@@ -1406,7 +1406,7 @@ function drive(dt) {
   else if (springBrake) S.hint = '⚠️ 氣壓太低，煞車自己鎖住了：停著等氣壓回來';
   else if (save.settings.gearbox === 'manual' && !rev && S.rpm > 1950 && accelPedal > 0.3 && S.gear < GEARS.length) S.hint = '轉速太高了，按 Shift（＋）升檔';
   else if (save.settings.gearbox === 'manual' && !rev && S.rpm < 800 && accelPedal > 0.3 && S.gear > 1 && Math.abs(S.v) > 0.5) S.hint = '轉速太低沒力氣，按 Ctrl（－）降檔';
-  if (S.shiftT <= 0 && accelPedal > 0 && !S.handbrake && !springBrake) {
+  if (S.shiftT <= 0 && accelPedal > 0 && !S.handbrake && !springBrake && !wrongWay) {
     F = accelPedal * PULL * torque(S.rpm) * (1 + save.company.engineLevel * 0.08) * (ENGINE_MUL[save.truck.engine] || 1) * ratio * FINAL * EFF / RW * power;
     F = Math.min(F, 2.6 * mass * grip); // 抓地力上限
     if (!rev && S.v > VMAX + save.company.engineLevel * 0.7) F = 0;
@@ -1425,6 +1425,7 @@ function drive(dt) {
   const ceramic = save.truck.brakes === 'ceramic';
   const fade = 1 - clamp((S.brakeTemp - (ceramic ? 0.7 : 0.45)) * 0.62, 0, 0.38);
   let brakeDecel = brakePedal * (ceramic ? 6.0 : 5.2) * grip * (1 - tons / 65) * fade; // 重車煞車距離長：滿載大約是空車的 1.6 倍
+  if (wrongWay) brakeDecel = Math.max(brakeDecel, accelPedal * 4.6 * grip * (1 - tons / 65));
   if (S.handbrake || springBrake) brakeDecel = Math.max(brakeDecel, 4.5 * grip); // 手煞車／彈簧煞車
   S.v += a * dt;
   if (brakeDecel > 0) { const dv = brakeDecel * dt; S.v = Math.abs(S.v) <= dv ? 0 : S.v - Math.sign(S.v) * dv; }
@@ -1707,7 +1708,7 @@ function updateCamera(dt) {
     const th = S.heading - wrapAngle(S.heading - S.trailerHeading) * 0.55 + (S.camYawT > 0 ? S.camYaw : 0); // v53：角度要先換算成最近的差，不然差一整圈時鏡頭會跑到車頭前面
     want.set(S.x - Math.sin(th) * back + fx * 2, S.y + up, S.z - Math.cos(th) * back + fz * 2);
     if (!S.tunNear) want.y = Math.max(want.y, surfaceY(want.x, want.z) + 3); // 不要鑽進山坡
-    if (S.gear < 0 && S.cam === 0 && !S.tunNear && S.camYawT <= 0) { // v54：倒車時鏡頭升高，對準車尾，看得到後面的地
+    if (S.gear < 0 && S.v < 1.5 && S.cam === 0 && !S.tunNear && S.camYawT <= 0) { // v54：倒車時鏡頭升高，對準車尾，看得到後面的地
       const rt = S.coupled ? S.trailerHeading : S.heading, tail = S.coupled ? 17 : 8, bk = (S.coupled ? 36 : 22) * cd, ux = Math.sin(rt), uz = Math.cos(rt);
       want.set(S.x - ux * bk, S.y + (S.coupled ? 16 : 10) * Math.pow(cd, 0.8) * S.camH, S.z - uz * bk); want.y = Math.max(want.y, surfaceY(want.x, want.z) + 3);
       look.set(S.x - ux * tail, S.y, S.z - uz * tail);
@@ -1736,7 +1737,7 @@ const _am = new THREE.Matrix4(), _aq = new THREE.Quaternion(), _ae = new THREE.E
 const BK_N = 36, bkMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.22, 0.62).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.85, depthWrite: false, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), BK_N);
 bkMesh.count = 0; bkMesh.frustumCulled = false; bkMesh.renderOrder = 3; bkMesh.userData.noAO = true; scene.add(bkMesh);
 function updateBackLines() {
-  if (S.gear >= 0 || S.mode !== 'drive') { bkMesh.count = 0; return; }
+  if (S.gear >= 0 || S.v > 1.5 || S.mode !== 'drive') { bkMesh.count = 0; return; }
   let x = S.x, z = S.z, h = S.heading, th = S.trailerHeading, n = 0; const sx = S.stick ? -Math.sign(S.stick) * Math.pow(Math.abs(S.stick), 1.35) : (input.left ? 1 : 0) - (input.right ? 1 : 0), ds = 0.35, tail = S.coupled ? 12.7 : 1;
   for (let i = 0; i <= 51; i++) {
     if (i % 3 === 0 && n < BK_N - 1) for (const sd of [-1.25, 1.25]) {
@@ -2003,7 +2004,7 @@ function frame(dt) {
   rig.wipers.forEach((w) => { w.rotation.z = -wa; if (w.userData.sign) w.rotation.z = wa * -w.userData.sign; }); // 寫實模型的雨刷：左右各自的方向
   // 方向燈閃爍
   if (S.ind) { S.blinkT += dt; const b = (S.blinkT % 0.8) < 0.4; if (b !== S.blink) { S.blink = b; Snd.tick(b); } } else S.blink = false;
-  const braking = S.mode === 'drive' && ((input.down && S.gear > 0) || (input.up && S.gear < 0) || Math.abs(S.v) < 0.05);
+  const braking = S.mode === 'drive' && (S.wrongBrake || (input.down && (S.gear > 0 || S.revSel)) || (input.up && S.gear < 0 && !S.revSel) || Math.abs(S.v) < 0.05);
   setTruckLights({ head: S.lights, brake: braking, indL: S.blink && (S.ind === 'L' || S.ind === 'H'), indR: S.blink && (S.ind === 'R' || S.ind === 'H'), reverse: S.gear < 0 });
   const lightsOn = S.lights && !inGarage();
   rig.spots.forEach((s) => { s.intensity = lightsOn ? (S.mode === 'title' ? 60 : S.highBeam ? 1500 : 900) * (rig.spots.length === 1 ? 1.7 : 1) : 0; s.distance = S.highBeam ? 160 : 90; s.angle = S.highBeam ? 0.42 : 0.5; s.target.position.y = S.highBeam ? 6 : 0; }); // 遠燈：抬高光束（截止線跟著抬高）
