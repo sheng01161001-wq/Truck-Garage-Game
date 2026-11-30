@@ -305,7 +305,8 @@ function ribNormal() {
 }
 
 // v48：近燈截止線（真車一樣，水平線以上只剩一點點光），不然照到淺色牆面會爆白。全部卡車共用一張
-let cutTex = null;
+let cutTex = null, LOW_LIGHTS = false;
+export function setTruckLow(v) { LOW_LIGHTS = v; }
 function cutoffTexture() {
   if (!cutTex) cutTex = canvasTex(64, 256, (c, w, h) => {
     const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#080808'); g.addColorStop(0.48, '#141414'); g.addColorStop(0.53, '#ffffff'); g.addColorStop(0.7, '#ffffff'); g.addColorStop(1, '#c8c8c8');
@@ -666,7 +667,7 @@ export function buildRig(cfg, dirt = 0) {
   m.head.emissive.set(HEAD_COL[cfg.headlight] || 0xfff6e0);
   const spots = [];
   const hz = US ? 6.05 : 5.42, hy = US ? 1.95 : 1.6;
-  for (const sx of [1, -1]) {
+  for (const sx of LOW_LIGHTS ? [0] : [1, -1]) { // v51：手機兩顆大燈合成一盞
     const sp = new THREE.SpotLight(HEAD_COL[cfg.headlight] || 0xfff2dd, 0, 90, 0.5, 0.55, 1.2);
     sp.position.set(sx * 0.9, hy, hz); sp.target.position.set(sx * 1.5, 0, hz + 30);
     sp.userData.keep = sp.target.userData.keep = true; sp.map = cutoffTexture();
@@ -709,7 +710,7 @@ export function buildRig(cfg, dirt = 0) {
     own.push(glowMat);
     const gg = new THREE.PlaneGeometry(3.4, 8); geos.push(gg);
     const g = new THREE.Mesh(gg, glowMat); g.rotation.x = -Math.PI / 2; g.position.set(0, 0.06, 2); g.userData.keep = true; tractor.add(g);
-    glowLight = new THREE.PointLight(GLOW_COLORS[cfg.glow], 25, 10, 1.6); glowLight.position.set(0, 0.45, 2); glowLight.userData.keep = true; tractor.add(glowLight);
+    glowLight = LOW_LIGHTS ? new THREE.Object3D() : new THREE.PointLight(GLOW_COLORS[cfg.glow], 25, 10, 1.6); glowLight.position.set(0, 0.45, 2); glowLight.userData.keep = true; tractor.add(glowLight);
   }
 
   // ================= v45：換成寫實卡車模型 =================

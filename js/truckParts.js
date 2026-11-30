@@ -69,11 +69,11 @@ export function applyRealTruck(x) {
     const am = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: amb, emissiveIntensity: 3 }); own.push(am);
     const [dy, dz, hw] = sp.dash, strip = (w, h, d, px, py, pz) => { const g = new THREE.BoxGeometry(w, h, d); x.geos.push(g); const s = new THREE.Mesh(g, am); s.position.set(px, py, pz); cabG.add(s); };
     strip(hw * 1.8, 0.012, 0.012, 0, dy - 0.3, dz - 0.06); for (const s of [1, -1]) strip(0.012, 0.012, 0.8, s * (hw - 0.03), dy - 0.06, dz - 0.55);
-    const l = new THREE.PointLight(amb, 0.7, 2.2, 1.6); l.position.set(0, dy - 0.2, dz - 0.5); cabG.add(l);
+    if (x.spots.length > 1) { const l = new THREE.PointLight(amb, 0.7, 2.2, 1.6); l.position.set(0, dy - 0.2, dz - 0.5); cabG.add(l); }
   }
   // 大燈光移到模型的大燈
   const [hx, hy, hz] = sp.head;
-  x.spots.forEach((s, i) => { const sx = i ? -1 : 1; s.position.set(sx * hx, hy, hz + off + 0.08); s.target.position.set(sx * 1.5, 0, hz + off + 30); });
+  x.spots.forEach((s, i) => { const sx = x.spots.length === 1 ? 0 : i ? -1 : 1; s.position.set(sx * hx, hy, hz + off + 0.08); s.target.position.set(sx * 1.5, 0, hz + off + 30); });
   x.beams.forEach((b, i) => { if (i < 2) b.position.set((i ? -1 : 1) * hx, hy, hz + off + 0.12); else b.position.z = hz + off + 13; });
   const cs = contactShadow(2.5, sp.len); cs.position.set(0, 0.02, off + (sp.front + sp.rearAxle - 0.7) / 2); tractor.add(cs); x.geos.push(cs.geometry);
   const V = (a, s = 1) => new THREE.Vector3(a[0] * s, a[1], a[2] + off);

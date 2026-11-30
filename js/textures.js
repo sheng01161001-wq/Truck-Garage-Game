@@ -19,10 +19,15 @@ export function photoSet(name) {
 }
 // v45：ambientCG 的 PBR 貼圖組（Color／NormalGL／Roughness／AmbientOcclusion），路徑＝資料夾
 const PBRS = new Map();
+let LOW_TEX = false;
+export function setLowTex(v) { LOW_TEX = v; } // v51：手機（LOW）用 512 的小貼圖、少取樣，載入快、記憶體少
+export const texturesReady = () => Promise.allSettled([...PHOTOS.values(), ...PBRS.values()]); // 照片貼圖都套好了（之後才編譯，不然會編兩次）
+const BIG_SETS = /Road012A|Concrete047A|Concrete034|PavingStones136/;
 export function pbrSet(dir) {
   if (!PBRS.has(dir)) {
-    const one = (n, srgb) => loader.loadAsync(`${dir}/${n}.jpg`).then((t) => { t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; });
-    PBRS.set(dir, Promise.all([one('Color', true), one('NormalGL', false), one('Roughness', false), one('AmbientOcclusion', false)])
+    const base = LOW_TEX && BIG_SETS.test(dir) ? dir + '/m' : dir;
+    const one = (n, srgb) => loader.loadAsync(`${base}/${n}.jpg`).then((t) => { t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; });
+    PBRS.set(dir, (LOW_TEX ? Promise.all([one('Color', true), one('NormalGL', false)]) : Promise.all([one('Color', true), one('NormalGL', false), one('Roughness', false), one('AmbientOcclusion', false)]))
       .then(([col, nor, rou, ao]) => ({ col, img: col.image, nor, rou, ao }))
       .catch((e) => { console.error('PBR 貼圖載入失敗：', dir, e); throw e; }));
   }
@@ -33,7 +38,8 @@ export function pbrDetail(mat, dir, rx, ry, normalScale = 1, withColor = false) 
   pbrSet(dir).then(({ col, nor, rou, ao }) => {
     const c = (t) => { const k = t.clone(); k.repeat.set(rx, ry); k.needsUpdate = true; return k; };
     mat.normalMap = c(nor); mat.normalScale = new THREE.Vector2(normalScale, normalScale);
-    mat.roughnessMap = c(rou); mat.aoMap = c(ao); mat.aoMapIntensity = 0.8; mat.bumpMap = null;
+    mat.bumpMap = null;
+    if (rou) { mat.roughnessMap = c(rou); mat.aoMap = c(ao); mat.aoMapIntensity = 0.8; }
     if (withColor) { if (mat.map) mat.map.dispose(); mat.map = c(col); }
     mat.needsUpdate = true;
   }).catch(() => {});

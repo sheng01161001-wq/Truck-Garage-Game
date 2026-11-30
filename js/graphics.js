@@ -6,12 +6,12 @@ export const QUALITY = {
   ultra: { pr: 2, shadow: 4096, ssao: true, ssaoSamples: 16, ssaoBlend: 0.75, bloom: true, dof: true, msaa: 4, postPR: 2, label: 'ULTRA' },
   high: { pr: 2, shadow: 2048, ssao: true, ssaoSamples: 12, ssaoBlend: 0.6, bloom: true, dof: false, msaa: 4, postPR: 1.5, label: 'HIGH' },
   mid: { pr: 1.5, shadow: 1024, ssao: false, bloom: true, dof: false, msaa: 2, postPR: 1.25, label: 'MEDIUM' },
-  low: { pr: 1, shadow: 0, ssao: false, bloom: false, dof: false, msaa: 0, postPR: 1, label: 'LOW' },
+  low: { pr: 1.5, shadow: 0, ssao: false, bloom: false, dof: false, msaa: 0, postPR: 1, label: 'LOW' },
 };
 
 export function createRenderer(canvas, quality) {
   const Q = QUALITY[quality] || QUALITY.high;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality !== 'low' || window.devicePixelRatio < 2, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, Q.pr)); // 最高 2 倍
   renderer.shadowMap.enabled = Q.shadow > 0;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap; // 柔和陰影

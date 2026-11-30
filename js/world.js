@@ -4,7 +4,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, makeNoise, clamp, canvasTex, FONT } from './util.js';
 import {
-  asphaltTex, noiseBumpTex, concreteTex, grassTex, facadeTex, photoMap, photoDetail, corrugatedTex, boardTex, gravelTex, fieldTex, stripeTex, ledTex, pbrDetail,
+  setLowTex, asphaltTex, noiseBumpTex, concreteTex, grassTex, facadeTex, photoMap, photoDetail, corrugatedTex, boardTex, gravelTex, fieldTex, stripeTex, ledTex, pbrDetail,
 } from './textures.js';
 import { naturalHeight, terrainHeight, buildHighway, LUMBER, nearHighway, inCity, isInterchangeRoad, PIERS, GATES } from './highway.js';
 import { nearStruct, buildElevated } from './elevated.js';
@@ -80,7 +80,14 @@ const nightMats = []; // 晚上會亮的材質 {mat, on}
 let lampPools = null;
 const lampHeads = [];
 const tlMats = { z: {}, x: {} };
-let showroomLights = [];
+export const SHOWROOM_LAMPS = []; // v51：展示間的燈位置（燈光和路燈共用同一組，燈的數量不變就不用重新編譯）
+let worldRoot = null, showroomG = null, hiddenKids = null;
+// 改裝廠裡不用畫外面的世界（手機差很多）
+export function setWorldVisible(on) {
+  if (!worldRoot) return;
+  if (!on && !hiddenKids) { hiddenKids = worldRoot.children.filter((c) => c !== showroomG && c.visible); hiddenKids.forEach((c) => { c.visible = false; }); }
+  else if (on && hiddenKids) { hiddenKids.forEach((c) => { c.visible = true; }); hiddenKids = null; }
+}
 
 export function setWet(w) {
   for (const o of wetMats) {
@@ -96,7 +103,6 @@ export function setNight(level) {
   if (lampPools) lampPools.visible = level > 0.3;
 }
 export function lampPositions() { return lampHeads; }
-export function setShowroomLights(on) { showroomLights.forEach((l) => (l.visible = on)); }
 
 // 紅綠燈：30 秒一輪（z 向綠 12 秒、黃 3 秒；x 向綠 12 秒、黃 3 秒）
 export function lightState(t, axis) {
@@ -155,10 +161,10 @@ function mesh(geo, mat, x, y, z, parent, { cast = true, recv = true, ry = 0 } = 
   const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = cast; m.receiveShadow = recv; parent.add(m); return m;
 }
 
-export function buildWorld(scene, quality) {
+export function buildWorld(scene, quality, low = false) { // low＝LOW 畫質（手機）
   const root = new THREE.Group(); scene.add(root);
-  const R = rng(2024);
-  initScenery({ addSnow, night: (mat, on) => nightMats.push({ mat, on }) });
+  const R = rng(2024); worldRoot = root; setLowTex(quality === 'low' && low);
+  initScenery({ low, addSnow, night: (mat, on) => nightMats.push({ mat, on }) });
   const conts = [], CCOL = ['#b03a2e', '#1f618d', '#239b56', '#d4ac0d', '#7d3c98', '#ca6f1e', '#566573', '#cfd3d6', '#8c5a3c'].map((c) => new THREE.Color(c)); // v47：貨櫃最後一次放（InstancedMesh）
   const cont = (x, y, z, ry = 0) => conts.push({ x, y, z, ry, color: CCOL[Math.floor(R() * CCOL.length)] });
 
@@ -605,7 +611,7 @@ export function buildWorld(scene, quality) {
       if (!free(cx, cz, sx, sz, margin)) return 0;
       place(root, name, x, 0, z, ry, { sc }); addBox(cx, cz, sx - 0.8, sz - 0.8); placed++; return w;
     };
-    const maxN = quality === 'low' ? 130 : 185;
+    const maxN = low ? 105 : quality === 'low' ? 130 : 185;
     for (const line of [-80, 80, -240, 240, -400, 400]) for (const ax of ['z', 'x']) for (const side of [1, -1]) {
       for (let a = -440; a < 440 && placed < maxN;) {
         const inner = Math.abs(line) < 170 && Math.abs(a) < 175;
@@ -700,11 +706,11 @@ export function buildWorld(scene, quality) {
         add(kind, x, z, kind === 'bush' ? 0.8 + R() * 0.7 : kind === 'banana' ? 0.8 + R() * 0.4 : kind === 'fern' ? 0.7 + R() * 0.4 : (0.45 + R() * 0.4)); n++;
       }
     };
-    const lo = quality === 'low';
-    spread(lo ? 420 : 900, 455, -1, 1, [['plane', 2], ['banyan', 3], ['lime', 2], ['beech', 2], ['palm', 1], ['banana', 1.2], ['bush', 3]]);
-    spread(lo ? 2400 : 8500, 1050, 5, 95, [['beech', 3], ['lime', 3], ['plane', 2], ['banyan', 1.5], ['fern', 1], ['pine', 1.5], ['spruce', 1]]);
-    spread(lo ? 1200 : 4200, 1150, 60, 175, [['spruce', 4], ['pine', 3], ['beech', 1]]);
-    buildTrees(root, list, { addSnow, low: lo });
+    const lo = quality === 'low', tk = low ? 0.55 : 1;
+    spread(lo ? 420 * tk : 900, 455, -1, 1, [['plane', 2], ['banyan', 3], ['lime', 2], ['beech', 2], ['palm', 1], ['banana', 1.2], ['bush', 3]]);
+    spread(lo ? 2400 * tk : 8500, 1050, 5, 95, [['beech', 3], ['lime', 3], ['plane', 2], ['banyan', 1.5], ['fern', 1], ['pine', 1.5], ['spruce', 1]]);
+    spread(lo ? 1200 * tk : 4200, 1150, 60, 175, [['spruce', 4], ['pine', 3], ['beech', 1]]);
+    buildTrees(root, list, { addSnow, low: lo, lite: low });
   } else {
     placeTrees(quality === 'low' ? 450 : 850, 455, -1, 1, round, roundM);
     placeTrees(quality === 'low' ? 900 : 2200, 1200, 8, 160, pine, pineM);
@@ -817,7 +823,7 @@ export function buildWorld(scene, quality) {
 
   // ---------- 室內改裝廠（在地底下的展示間） ----------
   {
-    const S = SHOWROOM, g = new THREE.Group(); g.position.set(S.x, S.y, S.z); root.add(g);
+    const S = SHOWROOM, g = new THREE.Group(); g.position.set(S.x, S.y, S.z); root.add(g); showroomG = g;
     const fl = concreteTex(); fl.repeat.set(5, 4);
     const floor = stdMat({ map: fl, color: 0x8a9096, roughness: 0.25, metalness: 0.1 });
     mesh(new THREE.BoxGeometry(34, 0.2, 48), floor, 0, -0.1, 0, g, { cast: false });
@@ -866,7 +872,7 @@ export function buildWorld(scene, quality) {
     ];
     for (let k = 0; k < 4; k++) PROPS.push(['old_tyre', 13, -20, k * 0.7, k, 1.8, true]);
     for (let k = 0; k < 3; k++) PROPS.push(['old_tyre', 14.2, -18.6, k * 1.1, k, 1.8, true]);
-    import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => {
+    if (!low) import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => { // 手機不載（省 3 MB）
       const L = new GLTFLoader(), cache = {};
       const get = (n) => cache[n] || (cache[n] = L.loadAsync(`models/props/${n}.glb`).then((gl) => {
         gl.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -887,12 +893,13 @@ export function buildWorld(scene, quality) {
     const yel = stdMat({ color: 0xf2b705, roughness: 0.5, metalness: 0.4 });
     for (const [x, z] of [[-4, -12], [4, -12], [-4, 12], [4, 12]]) mesh(new THREE.BoxGeometry(0.5, 4, 0.5), yel, x * 2.6, 2, z * 1.6, g);
     for (const [x, y, z] of [[-8, 10, -12], [8, 10, -12], [-8, 10, 12], [8, 10, 12], [0, 10, 0]]) {
-      const l = new THREE.PointLight(0xfff4e6, 80, 40, 1.4); l.position.set(S.x + x, S.y + y, S.z + z); l.visible = false; scene.add(l); showroomLights.push(l);
+      SHOWROOM_LAMPS.push(new THREE.Vector3(S.x + x, S.y + y, S.z + z));
     }
   }
 
   // v45：靜態物件合併（同材質、同 200 公尺一區合成一個，畫面外照樣不畫）：繪製次數從幾千次降到幾百次
-  const skip = new Set([...anim.blades, ...anim.smoke, ...puddles, ...GATES.map((g) => g.mesh).filter(Boolean)]);
+  if (showroomG) batchStatic(showroomG, new Set());
+  const skip = new Set([showroomG, ...anim.blades, ...anim.smoke, ...puddles, ...GATES.map((g) => g.mesh).filter(Boolean)]);
   batchStatic(root, skip);
   return root;
 }

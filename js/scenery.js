@@ -7,8 +7,8 @@ import { canvasTex, FONT, rng } from './util.js';
 const NIGHT = { value: 0 };                       // 夜晚程度 0～1（setNight 更新）
 export function setSceneryNight(k) { NIGHT.value = k; }
 const DIR = 'public/assets/buildings/';
-let addSnow = (m) => m, night = () => {}, mats = new Map();
-export function initScenery(ctx) { addSnow = ctx.addSnow; night = ctx.night; mats = new Map(); farList.length = 0; }
+let addSnow = (m) => m, night = () => {}, mats = new Map(), LOW = false;
+export function initScenery(ctx) { LOW = !!ctx.low; addSnow = ctx.addSnow; night = ctx.night; mats = new Map(); farList.length = 0; }
 
 // 著色器改法共用：下雪會接在後面；每種要有自己的快取鍵（不然會拿到別種材質編好的程式）
 function hook(m, key, fn, snow = 1) {
@@ -56,7 +56,9 @@ function pbrMat(dir, size, opts = {}) {
   pbrSet(dir).then(({ col, nor, rou, ao }) => {
     const c = (t) => { const k = t.clone(); k.repeat.set(1 / size, 1 / size); k.needsUpdate = true; return k; };
     if (!opts.noColor) m.map = c(col);
-    m.normalMap = c(nor); m.normalScale = new THREE.Vector2(opts.n || 1, opts.n || 1); m.roughnessMap = c(rou); m.aoMap = c(ao); m.needsUpdate = true;
+    m.normalMap = c(nor); m.normalScale = new THREE.Vector2(opts.n || 1, opts.n || 1);
+    if (rou) { m.roughnessMap = c(rou); m.aoMap = c(ao); } else m.roughness = 0.75;
+    m.needsUpdate = true;
   }).catch(() => { m.roughness = 0.85; });
   return m;
 }
@@ -119,6 +121,7 @@ export function place(root, name, x, y, z, ry = 0, o = {}) {
   for (const p of ENV[name].parts) {
     const m = new THREE.Mesh(p.geo, (o.override && o.override[p.mat]) || sceneryMat(name, p)); m.castShadow = o.cast !== false && !m.material.transparent; m.receiveShadow = true; g.add(m);
   }
+  if (LOW) { const r = ENV[name].size.length() * 0.5 * (Array.isArray(o.sc) ? 1 : o.sc || 1); farList.push({ im: g, c: g.position, far: 300 + r }); } // v51：手機只畫 300 公尺內的房子
   root.add(g); g.updateMatrixWorld(true); g.matrixAutoUpdate = g.matrixWorldAutoUpdate = false; g.children.forEach((c) => { c.matrixAutoUpdate = c.matrixWorldAutoUpdate = false; }); return g; // 不會動：位置只算一次
 }
 // 放很多個：list＝[{ x, y, z, ry, sc, color }]，依 cell 公尺分區，看不到的區不畫。only＝只放這些材質；far＝超過幾公尺整區不畫（小東西用）
@@ -134,11 +137,12 @@ export function scatter(root, name, list, { cell = 220, cast = true, only = null
       if (it.color && p.mat === 'PAINTBOX') im.setColorAt(i, it.color);
     });
     im.castShadow = cast && !im.material.transparent; im.receiveShadow = true; im.computeBoundingSphere(); root.add(im);
-    if (far) farList.push({ im, far: far + im.boundingSphere.radius });
+    const ff = LOW ? Math.min(far || 420, 260) : far;
+    if (ff) farList.push({ im, c: im.boundingSphere.center, far: ff + im.boundingSphere.radius });
   }
 }
 let farT = 0;
 export function updateScenery(cam, dt) {
   farT -= dt; if (farT > 0) return; farT = 0.4;
-  for (const f of farList) f.im.visible = cam.distanceTo(f.im.boundingSphere.center) < f.far;
+  for (const f of farList) f.im.visible = cam.distanceTo(f.c) < f.far;
 }

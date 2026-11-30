@@ -10,7 +10,7 @@ const TIMES = {
   night: { elev: -14, azim: 200, lightElev: 42, sunColor: 0x9fb4ff, sunI: 0.32, hemiSky: 0x2a3658, hemiGround: 0x0c0e12, hemiI: 0.45, turb: 1.5, ray: 0.4, mie: 0.003, mieG: 0.7, exposure: 0.75, fog: 0x0c1322, envI: 0.25, night: 1 },
 };
 
-export function createEnv(renderer, scene) {
+export function createEnv(renderer, scene, noHdr = false) {
   const sky = new Sky(); sky.scale.setScalar(2000); sky.renderOrder = -2; scene.add(sky);
   const envScene = new THREE.Scene(); const envSky = new Sky(); envSky.scale.setScalar(2000); envScene.add(envSky);
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -20,7 +20,7 @@ export function createEnv(renderer, scene) {
   const HDR = {}, HDR_BG = {}, hdrLoading = {};
   let hdrEnv = null; // 舊程式用：有任何一張載好就不是 null
   function loadHdr(key) {
-    if (HDR[key] || hdrLoading[key]) return;
+    if (noHdr || HDR[key] || hdrLoading[key]) return; // v51：LOW 畫質不載 HDRI（每張 1～2 MB，轉換也很耗）
     hdrLoading[key] = import('three/addons/loaders/RGBELoader.js').then(({ RGBELoader }) => new RGBELoader().loadAsync(HDR_FILES[key])).then((hdr) => {
       hdr.mapping = THREE.EquirectangularReflectionMapping;
       HDR[key] = pmrem.fromEquirectangular(hdr).texture; HDR_BG[key] = hdr; hdrEnv = hdrEnv || HDR[key];
@@ -151,7 +151,7 @@ export function createEnv(renderer, scene) {
       if (bgOk) { scene.background = HDR_BG[key]; scene.backgroundIntensity = key === 'dusk' ? 0.9 : (rainy || snowy ? 0.55 : 0.8); sky.visible = false; }
       else if (scene.background && scene.background.isTexture) { scene.background = nightish ? fc.clone() : null; sky.visible = !nightish; }
     }
-    scene.environmentIntensity = P.envI * (rainy ? 0.7 : 1) * (HDR[state.hdrKey] ? (state.hdrKey === 'night' ? 4.5 : state.hdrKey === 'overcast' ? (rainy || foggy || snowy ? 0.7 : 0.9) : 1 - P.night * 0.6) : 1);
+    scene.environmentIntensity = (noHdr ? 0.5 : 1) * P.envI * (rainy ? 0.7 : 1) * (HDR[state.hdrKey] ? (state.hdrKey === 'night' ? 4.5 : state.hdrKey === 'overcast' ? (rainy || foggy || snowy ? 0.7 : 0.9) : 1 - P.night * 0.6) : 1);
     state.hemiBase = hemi.intensity; state.envBase = scene.environmentIntensity;
     if (regen) { for (let i = 0; i < RAIN; i++) resetDrop(i, 0, 0, 0, true); for (let i = 0; i < SNOW; i++) resetFlake(i, 0, 0, 0, true); }
     return state;
@@ -195,7 +195,7 @@ export function createEnv(renderer, scene) {
 
   function setIndoor(on) {
     state.indoor = on;
-    scene.fog = on ? null : fogBase;
+    if (on) { fogBase.userNear = [fogBase.near, fogBase.far]; fogBase.near = 1e5; fogBase.far = 1e6; } else if (fogBase.userNear) { [fogBase.near, fogBase.far] = fogBase.userNear; fogBase.userNear = null; } // v51：不要把霧拿掉（拿掉會讓所有材質重新編譯，手機會像當機）
     rain.visible = !on && ['rain', 'heavy', 'storm'].includes(state.weather); snow.visible = !on && state.weather === 'snow';
   }
   // 駕駛座：駕駛室裡面不要有雨雪

@@ -23,7 +23,7 @@ function cross(kind) {
 }
 // list＝[{ kind, x, y, z, ry, sc, sy, tint }]
 export function buildTrees(root, list, ctx) {
-  addSnow = ctx.addSnow; near = []; byCell = new Map(); last = null; RAD = ctx.low ? 38 : 62; const cap = ctx.low ? 10 : 26;
+  addSnow = ctx.addSnow; near = []; byCell = new Map(); last = null; RAD = ctx.lite ? 26 : ctx.low ? 38 : 62; const cap = ctx.lite ? 4 : ctx.low ? 10 : 26;
   const tex = new THREE.TextureLoader().load('public/assets/environment/tree_atlas.webp', undefined, undefined, () => console.error('樹木圖集載入失敗')); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
   const impM = leafHook(new THREE.MeshPhysicalMaterial({ map: tex, specularIntensity: 0.12, color: new THREE.Color(1.45, 1.75, 1.2), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.95, metalness: 0, envMapIntensity: 0.7 }), 'imp');
   const cells = new Map(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3();

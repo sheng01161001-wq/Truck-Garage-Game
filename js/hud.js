@@ -228,6 +228,7 @@ export function drawCluster(cv, d) {
 }
 
 // ---------- v50：下方整塊卡車儀表板（真車雙圓錶）。畫布 1040×330 ----------
+let LITE = false;
 function bigDial(ctx, x, y, r, value, max, step, label, opts) {
   const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25, ang = (v) => a0 + (a1 - a0) * clamp(v / max, 0, 1);
   const rim = ctx.createLinearGradient(x, y - r, x, y + r); rim.addColorStop(0, '#d5dbe1'); rim.addColorStop(0.45, '#5b636b'); rim.addColorStop(0.55, '#3a4047'); rim.addColorStop(1, '#a7b0b8');
@@ -245,13 +246,13 @@ function bigDial(ctx, x, y, r, value, max, step, label, opts) {
   }
   ctx.fillStyle = '#9fb0bd'; ctx.font = `${Math.round(r * 0.125)}px sans-serif`; ctx.fillText(label, x, y + r * 0.36);
   if (opts.sub) { ctx.fillStyle = opts.subCol || '#ffd166'; ctx.font = `bold ${Math.round(r * 0.15)}px sans-serif`; ctx.fillText(opts.sub, x, y + r * 0.6); }
-  const A = ang(value); ctx.save(); ctx.translate(x, y); ctx.rotate(A); ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = 6;
+  const A = ang(value); ctx.save(); ctx.translate(x, y); ctx.rotate(A); if (!LITE) { ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = 6; }
   ctx.fillStyle = '#ff4d1f'; ctx.beginPath(); ctx.moveTo(-18, -5); ctx.lineTo(r - 22, -1.5); ctx.lineTo(r - 22, 1.5); ctx.lineTo(-18, 5); ctx.fill(); ctx.restore();
   const hub = ctx.createRadialGradient(x - 4, y - 4, 2, x, y, 15); hub.addColorStop(0, '#6b747c'); hub.addColorStop(1, '#15181b'); ctx.fillStyle = hub; ctx.beginPath(); ctx.arc(x, y, 14, 0, Math.PI * 2); ctx.fill();
 }
 export function drawDash(cv, d) {
-  const ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
+  const ctx = cv.getContext('2d'), W = 1040, H = 330, kk = cv.width / W; // kk＜1：手機用小畫布
+  ctx.setTransform(kk, 0, 0, kk, 0, 0); ctx.clearRect(0, 0, W, H); LITE = kk < 1;
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#2b3036'); g.addColorStop(0.12, '#1a1e22'); g.addColorStop(1, '#0a0c0e');
   ctx.fillStyle = g; roundRectPath(ctx, 2, 2, W - 4, H + 60, 64); ctx.fill(); ctx.strokeStyle = '#6a737c'; ctx.lineWidth = 3; ctx.stroke();
   const r = 148, y = 168;
