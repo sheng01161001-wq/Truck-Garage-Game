@@ -17,7 +17,7 @@ import { drawCluster, drawMinimap, computeRoute, drawWorldMap, mapBounds } from 
 import { clamp, wrapAngle } from './js/util.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v48';
+const VERSION = 'v49';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 if (IS_TOUCH) document.body.classList.add('touch');
@@ -1255,6 +1255,7 @@ function buyPending() {
 // ================= 重車物理 =================
 const GEARS12 = [14.9, 11.7, 9.1, 7.1, 5.6, 4.4, 3.4, 2.7, 2.1, 1.6, 1.28, 1.0], GEARS14 = [...GEARS12, 0.86, 0.74], FINAL = 2.85, EFF = 0.88, RW = 0.53, R_GEAR = 13;
 let GEARS = GEARS12; // v37：14 速多兩個超速檔
+const PULL = 1.35; // v49：整體動力倍率（遊戲手感，比真車有力一點）
 const ENGINE_MUL = { e450: 1, e550: 1.18, e650: 1.36 };
 let L = 3.8; const LT = 10.7, VMAX = 33; // v45：L＝軸距，換成寫實模型時用模型的軸距 // v32：最高約 120 公里（真實聯結車國道約 90～110）
 function torque(rpm) {
@@ -1321,11 +1322,12 @@ function drive(dt) {
   const brakePedal = rev ? (input.up ? 1 : 0) : brkIn;
   // 轉速
   const neutral = S.gear === 0; // v40：手排的空檔 N
+  const manualBox = save.settings.gearbox === 'manual', startG = S.grade > 0.04 ? (mass < 15000 ? 3 : 1) : mass < 15000 ? 4 : mass < 30000 ? 3 : 2; // v49：自排依重量、坡度決定起步檔
   const ratio = rev ? R_GEAR : neutral ? 0 : GEARS[S.gear - 1];
   const wheelRpm = (Math.abs(S.v) / RW) * 60 / (2 * Math.PI);
   let rpm = wheelRpm * ratio * FINAL;
   if (neutral) rpm = 600 + accelPedal * 1600; // 空檔踩油門只會空轉
-  else if (rpm < 600 + accelPedal * 700 && (rev || S.gear <= 2)) rpm = 600 + accelPedal * 700 * (1 - Math.min(1, rpm / 1300)) + rpm * 0.5; // 離合器半聯結
+  else if (rpm < 600 + accelPedal * 700 && (rev || S.gear <= (manualBox ? 2 : startG))) rpm = 600 + accelPedal * 700 * (1 - Math.min(1, rpm / 1300)) + rpm * 0.5; // 離合器半聯結
   rpm = Math.max(600, rpm);
   if (!S.engineOn) rpm = S.crank > 0 ? 180 + Math.sin(S.time * 40) * 60 : 0; // 熄火（發動中＝起動馬達轉）
   S.rpm += (rpm - S.rpm) * Math.min(1, dt * 8);
@@ -1336,9 +1338,12 @@ function drive(dt) {
     if (neutral && accelPedal > 0.3 && !S.hint) S.hint = '現在是空檔 N：按 Shift（＋）打進 1 檔';
   }
   else if (!rev) {
-    if (S.rpm > 1750 && S.gear < GEARS.length) { S.gear++; S.shiftT = 0.4; Snd.shift(); if (S.thr > 0.5) Snd.blowOff(); }
-    else if (S.rpm < 1050 && S.gear > 1 && Math.abs(S.v) > 1) { S.gear--; S.shiftT = 0.3; Snd.shift(); }
-    else if (Math.abs(S.v) < 1 && S.gear > 1) S.gear = 1;
+    // v49：輕車可以跳檔（換完轉速還在有力的範圍就多跳一檔），換檔 0.2 秒；重車、上坡一檔一檔換
+    const rpmIn = (g) => wheelRpm * GEARS[g - 1] * FINAL, keep = mass > 30000 || S.grade > 0.02 ? 1200 : 1010;
+    const coast = S.retarder && !input.up && !S.cruise && S.v > 3; // 排氣煞車：保持高轉速才有煞車力（下坡控速）
+    if (S.rpm > (coast ? 1750 : 1450 + S.thr * 250) && S.gear < GEARS.length) { let g = S.gear + 1; while (!coast && g < GEARS.length && g < S.gear + 3 && rpmIn(g + 1) >= keep) g++; S.gear = g; S.shiftT = 0.2; Snd.shift(); if (S.thr > 0.5) Snd.blowOff(); }
+    else if (S.rpm < (coast ? 1100 : S.thr > 0.6 ? 900 : 800) && S.gear > startG && Math.abs(S.v) > 1) { let g = S.gear - 1; while (g > startG && g > S.gear - 3 && rpmIn(g) < 1050) g--; S.gear = g; S.shiftT = 0.2; Snd.shift(); }
+    else if (Math.abs(S.v) < 1 && S.gear !== startG && S.gear > 0) S.gear = startG;
   }
   let F = 0;
   // v33：氣壓（踩煞車用掉、引擎轉著會補回來）；太低時彈簧煞車會自己煞住
@@ -1350,7 +1355,7 @@ function drive(dt) {
   else if (save.settings.gearbox === 'manual' && !rev && S.rpm > 1950 && accelPedal > 0.3 && S.gear < GEARS.length) S.hint = '轉速太高了，按 Shift（＋）升檔';
   else if (save.settings.gearbox === 'manual' && !rev && S.rpm < 800 && accelPedal > 0.3 && S.gear > 1 && Math.abs(S.v) > 0.5) S.hint = '轉速太低沒力氣，按 Ctrl（－）降檔';
   if (S.shiftT <= 0 && accelPedal > 0 && !S.handbrake && !springBrake) {
-    F = accelPedal * torque(S.rpm) * (1 + save.company.engineLevel * 0.08) * (ENGINE_MUL[save.truck.engine] || 1) * ratio * FINAL * EFF / RW * power;
+    F = accelPedal * PULL * torque(S.rpm) * (1 + save.company.engineLevel * 0.08) * (ENGINE_MUL[save.truck.engine] || 1) * ratio * FINAL * EFF / RW * power;
     F = Math.min(F, 2.6 * mass * grip); // 抓地力上限
     if (!rev && S.v > VMAX + save.company.engineLevel * 0.7) F = 0;
     if (rev && S.v < -4) F = 0;
