@@ -18,7 +18,7 @@ import { drawCluster, drawDash, drawMinimap, computeRoute, drawWorldMap, mapBoun
 import { clamp, wrapAngle } from './js/util.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v53';
+const VERSION = 'v54';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -176,7 +176,7 @@ function loadSave() {
   let s = null;
   try { s = migrateSave(JSON.parse(localStorage.getItem(SAVE_KEY))); } catch (e) { s = null; }
   const out = { coins: 500, owned: [], deliveries: 0, truck: { ...DEFAULT_TRUCK }, fleet: [], company: { name: '小棒槌物流', trucks: 1, engineLevel: 0, fuelLevel: 0, revenue: 0, expenses: 0, contracts: 0, wages: 0, maintenance: 0, fuelCost: 0, fleetLog: [], queuedCargo: null, fleetUnits: [] }, fuel: 1, damage: 0, dirt: 0.15,
-    settings: { time: 'day', weather: 'clear', quality: PHONE ? 'low' : 'high', traffic: 'normal', volume: 1, post: true, mirrors: true, fps: false, glb: true, gearbox: 'auto', steer: 'normal', shake: true, autoLights: true, air: false, ar: true }, odo: 0, loan: 0, loanT: 0, ledger: [], xp: 0, garages: [], ver: SAVE_VER, ach: [], flags: {} };
+    settings: { time: 'day', weather: 'clear', quality: PHONE ? 'low' : 'high', traffic: 'normal', volume: 1, post: true, mirrors: true, fps: false, glb: true, gearbox: 'auto', steer: 'normal', shake: true, autoLights: true, air: false, ar: true, revAssist: true }, odo: 0, loan: 0, loanT: 0, ledger: [], xp: 0, garages: [], ver: SAVE_VER, ach: [], flags: {} };
   if (s && typeof s === 'object') {
     if (Number.isFinite(s.coins) && s.coins >= 0) out.coins = Math.floor(s.coins);
     if (Array.isArray(s.owned)) out.owned = s.owned.filter((x) => typeof x === 'string');
@@ -230,7 +230,7 @@ function loadSave() {
       if (typeof s.settings.music === 'boolean') out.settings.music = s.settings.music;
       if (['auto', 'manual'].includes(s.settings.gearbox)) out.settings.gearbox = s.settings.gearbox;
       if (['low', 'normal', 'high'].includes(s.settings.steer)) out.settings.steer = s.settings.steer;
-      for (const k of ['shake', 'autoLights', 'air', 'fold', 'ar']) if (typeof s.settings[k] === 'boolean') out.settings[k] = s.settings[k];
+      for (const k of ['shake', 'autoLights', 'air', 'fold', 'ar', 'revAssist']) if (typeof s.settings[k] === 'boolean') out.settings[k] = s.settings[k];
       if (['few', 'normal', 'many'].includes(s.settings.traffic)) out.settings.traffic = s.settings.traffic;
       if (Number.isFinite(s.settings.volume)) out.settings.volume = clamp(s.settings.volume, 0, 1);
       for (const k of ['post', 'mirrors', 'fps']) if (typeof s.settings[k] === 'boolean') out.settings[k] = s.settings[k];
@@ -919,7 +919,7 @@ function openGarage() {
   draft = { ...save.truck }; S.pending = null; S.gAng = 0.9; S.gRadius = 11; S.gHeight = 4.2; S.gAutoRotate = true; S.gFocus = { ...SHOWROOM_FOCI.overview };
   $('#rotateToggle').classList.add('active'); $('#rotateToggle').textContent = '⟳ 自動旋轉';
   if (LOWQ) applyEnv();
-  env.setIndoor(true); setWorldVisible(false); arMesh.count = 0; lampT = 0; camInit = false; S.revSel = false; refreshButtons();
+  env.setIndoor(true); setWorldVisible(false); arMesh.count = bkMesh.count = 0; lampT = 0; camInit = false; S.revSel = false; refreshButtons();
   $('#garage').classList.remove('hidden'); $('#showroomHud').classList.remove('hidden'); $('#touch').classList.add('hidden'); $('#hud').classList.add('hidden'); $('#envPanel').classList.add('hidden');
   placeRig(); renderGarage(); Snd.click();
 }
@@ -1338,6 +1338,8 @@ function hitTest(x, z, h, th) {
   }
   return null;
 }
+// 倒車輔助：想要的折角（最多約 34 度）→ 前輪該轉多少
+function reverseSteer(phi, sx) { const v = -2.2, want = -1.1 * (phi - sx * 0.6) + (v / LT) * Math.sin(phi); return clamp(Math.atan((L / v) * want), -0.6, 0.6); }
 function drive(dt) {
   S.hint = '';
   if (S.rollover) { S.v = 0; S.thr = 0; S.hint = '翻車了！按 🔄（或 Backspace）回到改裝廠'; return; }
@@ -1408,7 +1410,7 @@ function drive(dt) {
     F = accelPedal * PULL * torque(S.rpm) * (1 + save.company.engineLevel * 0.08) * (ENGINE_MUL[save.truck.engine] || 1) * ratio * FINAL * EFF / RW * power;
     F = Math.min(F, 2.6 * mass * grip); // 抓地力上限
     if (!rev && S.v > VMAX + save.company.engineLevel * 0.7) F = 0;
-    if (rev && S.v < -4) F = 0;
+    if (rev && S.v < (S.coupled && save.settings.revAssist !== false ? -2.6 : -4)) F = 0; // 輔助時倒慢一點比較好控制
     if (rev) F = -F;
   }
   const dir = Math.sign(S.v);
@@ -1437,9 +1439,12 @@ function drive(dt) {
 
   // 轉向：方向盤慢慢轉，車速越快能轉的角度越小
   const stickOn = S.stick !== 0 && S.stick !== undefined, sx = stickOn ? -Math.sign(S.stick) * Math.pow(Math.abs(S.stick), 1.35) : (input.left ? 1 : 0) - (input.right ? 1 : 0); // v53：搖桿推多少轉多少（中間比較細）
-  const target = sx * (0.6 / (1 + Math.abs(S.v) * 0.07));
+  let target = sx * (0.6 / (1 + Math.abs(S.v) * 0.07));
+  // v54：倒車輔助：方向推哪邊、拖車尾就往哪邊走；放開就自動拉直（倒聯結車本來會自己越折越彎，折到底就拉不回來）
+  const assist = rev && S.coupled && S.v < 0.3 && save.settings.revAssist !== false; S.revAssistOn = assist;
+  if (assist) target = reverseSteer(wrapAngle(S.heading - S.trailerHeading), sx);
   const sk = { low: 0.7, normal: 1, high: 1.4 }[save.settings.steer] || 1; // v38：方向盤靈敏度
-  const rate = (target === 0 ? 1.8 : stickOn ? 2.2 : 1.1) * sk;
+  const rate = assist ? 2.6 : (target === 0 ? 1.8 : stickOn ? 2.2 : 1.1) * sk;
   S.steer += clamp(target - S.steer, -rate * dt, rate * dt);
 
   const px = S.x, pz = S.z, ph = S.heading, pth = S.trailerHeading;
@@ -1464,6 +1469,7 @@ function drive(dt) {
     S.trollV += ((tT - S.troll) * 40 - S.trollV * 7) * dt; S.troll += S.trollV * dt; }
   const rel = wrapAngle(S.heading - S.trailerHeading);
   if (Math.abs(rel) > 1.35) S.trailerHeading = S.heading - Math.sign(rel) * 1.35;
+  if (rev && Math.abs(rel) > 0.95 && !S.hint) S.hint = assist ? '↩ 拖車折太彎了：放開方向，會自動拉直' : '↩ 拖車折太彎了：先往前開一點拉直再倒';
 
   const hit = hitTest(S.x, S.z, S.heading, S.trailerHeading);
   if (hit) {
@@ -1701,7 +1707,11 @@ function updateCamera(dt) {
     const th = S.heading - wrapAngle(S.heading - S.trailerHeading) * 0.55 + (S.camYawT > 0 ? S.camYaw : 0); // v53：角度要先換算成最近的差，不然差一整圈時鏡頭會跑到車頭前面
     want.set(S.x - Math.sin(th) * back + fx * 2, S.y + up, S.z - Math.cos(th) * back + fz * 2);
     if (!S.tunNear) want.y = Math.max(want.y, surfaceY(want.x, want.z) + 3); // 不要鑽進山坡
-    if (S.tunNear) look.set(S.x + fx * 16, S.y + 2.2, S.z + fz * 16); else look.set(S.x + fx * 7, S.y + (S.cam === 1 ? 0 : 0.9), S.z + fz * 7); // v50：視線低一點，卡車不會被下面的儀表板擋住
+    if (S.gear < 0 && S.cam === 0 && !S.tunNear && S.camYawT <= 0) { // v54：倒車時鏡頭升高，對準車尾，看得到後面的地
+      const rt = S.coupled ? S.trailerHeading : S.heading, tail = S.coupled ? 17 : 8, bk = (S.coupled ? 36 : 22) * cd, ux = Math.sin(rt), uz = Math.cos(rt);
+      want.set(S.x - ux * bk, S.y + (S.coupled ? 16 : 10) * Math.pow(cd, 0.8) * S.camH, S.z - uz * bk); want.y = Math.max(want.y, surfaceY(want.x, want.z) + 3);
+      look.set(S.x - ux * tail, S.y, S.z - uz * tail);
+    } else if (S.tunNear) look.set(S.x + fx * 16, S.y + 2.2, S.z + fz * 16); else look.set(S.x + fx * 7, S.y + (S.cam === 1 ? 0 : 0.9), S.z + fz * 7); // v50：視線低一點，卡車不會被下面的儀表板擋住
   }
   if (!inGarage() && S.mode !== 'title') camAntiClip(look, want); // v39：鏡頭不穿過建築、地面
   if (!camInit) { camPos.copy(want); camLook.copy(look); camInit = true; }
@@ -1722,9 +1732,26 @@ arGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1.15, 0, -1.1,
 const arMat = new THREE.MeshBasicMaterial({ color: 0x2fb6ff, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
 const arMesh = new THREE.InstancedMesh(arGeo, arMat, AR_N); arMesh.count = 0; arMesh.frustumCulled = false; arMesh.renderOrder = 3; arMesh.userData.noAO = true; scene.add(arMesh);
 const _am = new THREE.Matrix4(), _aq = new THREE.Quaternion(), _ae = new THREE.Euler(0, 0, 0, 'YXZ'), _as = new THREE.Vector3(1, 1, 1), _ap = new THREE.Vector3();
+// v54：倒車預測線：車尾接下來會走的路（左右兩條）
+const BK_N = 36, bkMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.22, 0.62).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.85, depthWrite: false, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), BK_N);
+bkMesh.count = 0; bkMesh.frustumCulled = false; bkMesh.renderOrder = 3; bkMesh.userData.noAO = true; scene.add(bkMesh);
+function updateBackLines() {
+  if (S.gear >= 0 || S.mode !== 'drive') { bkMesh.count = 0; return; }
+  let x = S.x, z = S.z, h = S.heading, th = S.trailerHeading, n = 0; const sx = S.stick ? -Math.sign(S.stick) * Math.pow(Math.abs(S.stick), 1.35) : (input.left ? 1 : 0) - (input.right ? 1 : 0), ds = 0.35, tail = S.coupled ? 12.7 : 1;
+  for (let i = 0; i <= 51; i++) {
+    if (i % 3 === 0 && n < BK_N - 1) for (const sd of [-1.25, 1.25]) {
+      const r = S.coupled ? th : h, px = x - Math.sin(r) * tail + Math.cos(r) * sd, pz = z - Math.cos(r) * tail - Math.sin(r) * sd;
+      _ae.set(0, r, 0); _aq.setFromEuler(_ae); _am.compose(_ap.set(px, groundAt(px, pz, S.y) + 0.13, pz), _aq, _as); bkMesh.setMatrixAt(n++, _am);
+    }
+    const st = S.revAssistOn ? reverseSteer(wrapAngle(h - th), sx) : S.steer;
+    h -= (ds / L) * Math.tan(st); x -= Math.sin(h) * ds; z -= Math.cos(h) * ds; if (S.coupled) th -= (ds / LT) * Math.sin(h - th);
+  }
+  bkMesh.count = n; bkMesh.instanceMatrix.needsUpdate = true;
+}
 function updateRouteArrows() {
+  updateBackLines();
   const P = S.route && S.mission && save.settings.ar !== false && !S.followFleetId ? S.route.pts : null;
-  if (!P || P.length < 2 || S.route.len < 14) { arMesh.count = 0; return; }
+  if (!P || P.length < 2 || S.route.len < 14 || S.gear < 0) { arMesh.count = 0; return; }
   let n = 0, next = 9, acc = 0; const total = S.route.len, slide = (S.time * 5) % 8; next += slide - 8 < 0 ? slide : 0;
   for (let i = 0; i < P.length - 1 && n < AR_N; i++) {
     const a = P[i], b = P[i + 1], L2 = Math.hypot(b.x - a.x, b.z - a.z); if (L2 < 0.01) continue;
@@ -2174,7 +2201,8 @@ function renderMenu() {
       <div class="opts" style="margin-bottom:8px">${DEPOTS.map((d, i) => (save.garages || []).includes(i) ? `<button class="opt sel" disabled>✅ ${d.emoji} ${d.name}</button>` : `<button class="opt" data-act="garage-${i}">${d.emoji} ${d.name}</button>`).join('')}</div>
       <div class="unlock"><b>等級解鎖：</b>${Object.entries(CAT_LEVEL).map(([c, l]) => `${L.lv >= l ? '✅' : '🔒'} 等級 ${l}「${c}」`).join('　')}<br>送貨經驗值：基本 60 ＋ 運費 ÷ 8 ＋ 每顆星 25（危險品、重型機械再加 60）</div>`;
   } else if (menuTab === 'drive') {
-    h += `<div class="set-row"><span>路面導航箭頭</span><div class="opts">${opt('ar', true, '開')}${opt('ar', false, '關')}</div></div>
+    h += `<div class="set-row"><span>倒車輔助（推哪邊車尾就往哪邊，放開自動拉直）</span><div class="opts">${opt('revAssist', true, '開')}${opt('revAssist', false, '關（真實）')}</div></div>
+      <div class="set-row"><span>路面導航箭頭</span><div class="opts">${opt('ar', true, '開')}${opt('ar', false, '關')}</div></div>
       <div class="set-row"><span>氣壓煞車（真實：連續踩煞車氣會不夠，要等）</span><div class="opts">${opt('air', true, '開')}${opt('air', false, '關（簡單）')}</div></div>
       <div class="set-row"><span>變速箱（R 切換）</span><div class="opts">${opt('gearbox', 'auto', '自排')}${opt('gearbox', 'manual', '手排')}</div></div>
       <div class="set-row"><span>方向盤靈敏度</span><div class="opts">${opt('steer', 'low', '慢（穩）')}${opt('steer', 'normal', '標準')}${opt('steer', 'high', '快（靈活）')}</div></div>
