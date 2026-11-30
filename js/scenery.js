@@ -119,7 +119,7 @@ export function place(root, name, x, y, z, ry = 0, o = {}) {
   for (const p of ENV[name].parts) {
     const m = new THREE.Mesh(p.geo, (o.override && o.override[p.mat]) || sceneryMat(name, p)); m.castShadow = o.cast !== false && !m.material.transparent; m.receiveShadow = true; g.add(m);
   }
-  root.add(g); g.updateMatrixWorld(true); g.matrixAutoUpdate = false; g.children.forEach((c) => { c.matrixAutoUpdate = false; }); return g; // 不會動：位置只算一次
+  root.add(g); g.updateMatrixWorld(true); g.matrixAutoUpdate = g.matrixWorldAutoUpdate = false; g.children.forEach((c) => { c.matrixAutoUpdate = c.matrixWorldAutoUpdate = false; }); return g; // 不會動：位置只算一次
 }
 // 放很多個：list＝[{ x, y, z, ry, sc, color }]，依 cell 公尺分區，看不到的區不畫。only＝只放這些材質；far＝超過幾公尺整區不畫（小東西用）
 const farList = [];
