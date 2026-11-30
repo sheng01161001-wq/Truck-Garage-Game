@@ -8,6 +8,9 @@ import {
 } from './textures.js';
 import { naturalHeight, terrainHeight, buildHighway, LUMBER, nearHighway, inCity, isInterchangeRoad, PIERS, GATES } from './highway.js';
 import { nearStruct, buildElevated } from './elevated.js';
+import { ENV } from './envLoader.js';
+import { initScenery, setSceneryNight, place, scatter, has, sizeOf } from './scenery.js';
+import { buildTrees } from './trees.js';
 
 export const ROADS = [-400, -240, -80, 80, 240, 400];
 export const ROAD_W = 14;
@@ -60,11 +63,13 @@ export function onRoad(x, z) {
   return ROADS.some((r) => Math.abs(x - r) < ROAD_W / 2 + 0.5 || Math.abs(z - r) < ROAD_W / 2 + 0.5);
 }
 const GRAVEL_ZONES = [];
+const YARDS = []; // v47：倉庫、碼頭的水泥場地（當成鋪面，不會像草地一樣慢）
 export function surfaceAt(x, z) {
   if (!inCity(x, z)) return 'road'; // 城外只能開在國道上
   if (isInterchangeRoad(x, z) || onRoad(x, z)) return 'road';
   if (Math.hypot(x - GAS.x, z - GAS.z) < 14) return 'road';
   for (const d of DEPOTS) if (Math.abs(x - d.x) < 12 && Math.abs(z - d.z) < 12) return 'road';
+  if (YARDS.some((g) => Math.abs(x - g.x) < g.w / 2 && Math.abs(z - g.z) < g.d / 2)) return 'road';
   if (GRAVEL_ZONES.some((g) => Math.abs(x - g.x) < g.w / 2 && Math.abs(z - g.z) < g.d / 2)) return 'gravel';
   return 'grass';
 }
@@ -87,6 +92,7 @@ export function setWet(w) {
 }
 export function setNight(level) {
   for (const o of nightMats) o.mat.emissiveIntensity = o.on * level;
+  setSceneryNight(level);
   if (lampPools) lampPools.visible = level > 0.3;
 }
 export function lampPositions() { return lampHeads; }
@@ -152,6 +158,9 @@ function mesh(geo, mat, x, y, z, parent, { cast = true, recv = true, ry = 0 } = 
 export function buildWorld(scene, quality) {
   const root = new THREE.Group(); scene.add(root);
   const R = rng(2024);
+  initScenery({ addSnow, night: (mat, on) => nightMats.push({ mat, on }) });
+  const conts = [], CCOL = ['#b03a2e', '#1f618d', '#239b56', '#d4ac0d', '#7d3c98', '#ca6f1e', '#566573', '#cfd3d6', '#8c5a3c'].map((c) => new THREE.Color(c)); // v47：貨櫃最後一次放（InstancedMesh）
+  const cont = (x, y, z, ry = 0) => conts.push({ x, y, z, ry, color: CCOL[Math.floor(R() * CCOL.length)] });
 
   // ---------- 遠方山景地形 ----------
   const seg = quality === 'low' ? 110 : 170;
@@ -197,7 +206,8 @@ export function buildWorld(scene, quality) {
     const hullM = stdMat({ color: 0x1b2a3a, roughness: 0.6, metalness: 0.3 }), redM = stdMat({ color: 0x8e1b1b, roughness: 0.7 }), whiteM = stdMat({ color: 0xeeeeee, roughness: 0.5 });
     const ctx2 = ['#b03a2e', '#1f618d', '#239b56', '#d4ac0d', '#7d3c98', '#ca6f1e', '#e5e7e9'].map((c, i) => { const t = corrugatedTex(c, i + 9); t.repeat.set(3, 1); return stdMat({ map: t, roughness: 0.55, metalness: 0.35 }); });
     const cgeo = new THREE.BoxGeometry(2.5, 2.6, 12);
-    for (const [sx, sz, len] of [[-508, 160, 120], [-640, -120, 150]]) {
+    if (has('ship')) { place(root, 'ship', -515, 0.6, 160, 0, { sc: 0.8 }); place(root, 'ship', -660, 0.6, -120, 0.35, { sc: 0.9, cast: false }); }
+    else for (const [sx, sz, len] of [[-508, 160, 120], [-640, -120, 150]]) {
       const ship = new THREE.Group(); ship.position.set(sx, 0, sz); root.add(ship);
       mesh(new THREE.BoxGeometry(24, 9, len), hullM, 0, 2.5, 0, ship);
       mesh(new THREE.BoxGeometry(24.2, 2.2, len + 0.2), redM, 0, -0.6, 0, ship);
@@ -210,14 +220,14 @@ export function buildWorld(scene, quality) {
 
   // ---------- 區域入口指示牌 ----------
   const signEntries = [
-    { text: 'CITY CENTER  城市商業區', x: 92, z: 108, ry: Math.PI / 2, color: '#8a5a18' },
-    { text: 'PORT LOGISTICS  港灣物流區', x: -252, z: 112, ry: -Math.PI / 2, color: '#145b86' },
-    { text: 'INDUSTRIAL PARK  工業園區', x: 252, z: -104, ry: Math.PI / 2, color: '#46515c' },
-    { text: 'FARM DISTRICT  農業產區', x: 124, z: -246, ry: 0, color: '#426d2d' },
-    { text: 'WEST FREIGHT  西郊轉運區', x: -452, z: -150, ry: -Math.PI / 2, color: '#76533b' },
-    { text: 'NORTH WAREHOUSE  北城倉儲區', x: -150, z: -452, ry: 0, color: '#536b7b' },
-    { text: 'EAST COLD CHAIN  東區冷鏈區', x: 452, z: 150, ry: Math.PI / 2, color: '#286f86' },
-    { text: 'SOUTH DISTRIBUTION  南郊配送區', x: 150, z: 452, ry: Math.PI, color: '#80652d' },
+    { text: 'DOWNTOWN  台中市區', x: 92, z: 108, ry: Math.PI / 2, color: '#8a5a18' },
+    { text: 'TAICHUNG PORT  台中港區', x: -252, z: 112, ry: -Math.PI / 2, color: '#145b86' },
+    { text: 'INDUSTRIAL PARK  台中工業區', x: 252, z: -104, ry: Math.PI / 2, color: '#46515c' },
+    { text: 'CHANGHUA FARMS  彰化農業區', x: 124, z: -246, ry: 0, color: '#426d2d' },
+    { text: 'DADU TRANSIT  大肚轉運區', x: -452, z: -150, ry: -Math.PI / 2, color: '#76533b' },
+    { text: 'FENGYUAN  豐原倉儲區', x: -150, z: -452, ry: 0, color: '#536b7b' },
+    { text: 'TAIPING COLD CHAIN  太平冷鏈區', x: 452, z: 150, ry: Math.PI / 2, color: '#286f86' },
+    { text: 'WURI LOGISTICS  烏日物流區', x: 150, z: 452, ry: Math.PI, color: '#80652d' },
   ];
   const signPostMat = stdMat({ color: 0x777d82, roughness: 0.55, metalness: 0.65 });
   for (const entry of signEntries) {
@@ -293,7 +303,7 @@ export function buildWorld(scene, quality) {
 
   // 人行道（市區道路兩側）
   const sideMat = stdMat({ map: concreteTex(), roughness: 0.9 }); sideMat.map.repeat.set(1, 8);
-  photoMap(sideMat, 'concrete_pavement', 1.7, 14);   // 實拍人行道鋪面（照片 1.8 公尺見方）
+  pbrDetail(sideMat, 'public/assets/roads/PavingStones136', 1.5, 12, 0.9, true);   // v47：人行道磚（ambientCG PavingStones136，含凹凸、粗糙度）
   wetMats.push({ mat: sideMat, dry: 0.9, wet: 0.35, dryColor: new THREE.Color(1, 1, 1), wetColor: new THREE.Color(0.7, 0.7, 0.72) });
   for (const line of [-80, 80]) for (let i = 0; i < stops.length - 1; i++) {
     const a = stops[i] + (ROADS.includes(stops[i]) ? ROAD_W / 2 + 3 : 0), b = stops[i + 1] - (ROADS.includes(stops[i + 1]) ? ROAD_W / 2 + 3 : 0);
@@ -332,7 +342,7 @@ export function buildWorld(scene, quality) {
   };
   const shed = (x, z, sx, sy, sz, color, ry = 0, board = null, boardColor = '#1d3557') => {
     const t = corrugatedTex(color, Math.floor(R() * 100)); t.repeat.set(sx / 8, sy / 8);
-    const mat = stdMat({ map: t, roughness: 0.55, metalness: 0.4 });
+    const mat = pbrDetail(stdMat({ map: t, roughness: 0.55, metalness: 0.4 }), 'public/assets/buildings/CorrugatedSteel005', sx / 3, sy / 3, 0.9);
     mesh(new THREE.BoxGeometry(sx, sy, sz), [mat, mat, roofMat, roofMat, mat, mat], x, sy / 2, z, root, { ry });
     // 鐵捲門
     const door = stdMat({ map: corrugatedTex('#9aa0a6', 9), roughness: 0.5, metalness: 0.5 });
@@ -355,7 +365,7 @@ export function buildWorld(scene, quality) {
 
   // ---------- 送貨點 ----------
   const apron = concreteTex(); apron.repeat.set(3, 3);
-  const apronMat = stdMat({ map: apron, roughness: 0.85 });
+  const apronMat = pbrDetail(stdMat({ map: apron, roughness: 0.85 }), 'public/assets/roads/Concrete034', 4, 4, 0.9, true);   // v47：水泥路面（ambientCG Concrete034）
   wetMats.push({ mat: apronMat, dry: 0.85, wet: 0.25, dryColor: new THREE.Color(1, 1, 1), wetColor: new THREE.Color(0.7, 0.7, 0.72) });
   const bayTex = canvasTex(512, 512, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h); ctx.strokeStyle = '#f2c200'; ctx.lineWidth = 16; ctx.strokeRect(12, 12, w - 24, h - 24);
@@ -373,7 +383,48 @@ export function buildWorld(scene, quality) {
     const ry = Math.atan2(d.x - d.bx, d.z - d.bz); // 建築物朝向裝卸區
     bay.rotation.y = ry;
     const label = `${d.name}`;
+    // v47：倉庫／廠房模型。正面離裝卸區中心 14.5 公尺，門朝裝卸區
+    const dx0 = Math.sin(ry), dz0 = Math.cos(ry); // 從建築指向裝卸區
+    const put = (name, { sc = 1, side = 0, back = 14.5, board = true, by = null, col = true } = {}) => {
+      const b = ENV[name].box, w = sizeOf(name).x * sc, dp = sizeOf(name).z * sc, off = back + b.max.z * sc;
+      const x = d.x - dx0 * off + dz0 * side, z = d.z - dz0 * off - dx0 * side;
+      place(root, name, x, 0, z, ry, { sc });
+      const along = Math.abs(dz0) > 0.5; if (col) addBox(x - dx0 * (b.max.z + b.min.z) * -0.5 * sc, z - dz0 * (b.max.z + b.min.z) * -0.5 * sc, along ? w - 0.6 : dp - 1.4, along ? dp - 1.4 : w - 0.6);
+      if (board) {
+        const bt = boardTex(label, d.color, '#ffffff', 1024, 192), bm = stdMat({ map: bt, emissiveMap: bt, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.5 }); nightMats.push({ mat: bm, on: 1.2 });
+        const f = b.max.z * sc + (by === null ? -1.6 : 0.1), m = mesh(new THREE.BoxGeometry(Math.min(13, w * 0.7), Math.min(13, w * 0.7) * 0.19, 0.3), [roofMat, roofMat, roofMat, roofMat, bm, bm], x + dx0 * f, (by === null ? b.max.y * sc + 0.6 : by), z + dz0 * f, root, { ry }); m.castShadow = true;
+      }
+      return { x, z };
+    };
+    const yard = (x, z, w, dd) => {
+      const g = new THREE.PlaneGeometry(w, dd); g.rotateX(-Math.PI / 2); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / 24, uv.getY(i) * dd / 24);
+      mesh(g, apronMat, x, 0.022, z, root, { cast: false }); YARDS.push({ x, z, w, d: dd });
+    };
+    const docks = (name, n, sc = 1) => { // 卸貨碼頭門＋棧板＋堆高機
+      { const al = Math.abs(dz0) > 0.5, o = 20; yard(d.x - dx0 * o, d.z - dz0 * o, al ? 42 : 28, al ? 28 : 42); }
+      const c = put(name, { sc, by: ENV[name].box.max.y * sc - 2.1 }), f = ENV[name].box.max.z * sc - 1.0, W = sizeOf(name).x * sc;
+      for (let i = 0; i < n; i++) { const a = (i - (n - 1) / 2) * Math.min(5.6, (W - 3) / n); place(root, 'dockdoor', c.x + dx0 * f + dz0 * a, 0, c.z + dz0 * f - dx0 * a, ry); }
+      const spot = (nm, a, o, r) => place(root, nm, d.x - dx0 * o + dz0 * a, 0, d.z - dz0 * o - dx0 * a, ry + r);
+      if (has('forklift')) { spot('forklift', W / 2 - 2, 11.2, 2.4); for (const [a, o] of [[-W / 2 + 1.5, 12.8], [-W / 2 + 3, 12.8], [-W / 2 + 1.6, 11.6]]) spot('pallet', a, o, a); }
+    };
+    if (has('wh_big') && has('row_a')) {
+      const n = { port: 'wh_big', quay: null, farm: 'wh_farm', factory: 'ind_saw', site: 'ind_workshop' }[d.kind];
+      if (d.kind === 'shop') {
+        if (/商圈|冰果/.test(d.name)) { const nm = d.name.includes('商圈') ? 'row_b' : 'row_a'; put(nm, { by: 8.2 }); }
+        else docks(d.name.includes('冷鏈') ? 'wh_cold' : 'wh_big', 4);
+      } else if (d.kind === 'factory') put(n, { sc: 0.82, by: 4.6 });
+      else if (d.kind === 'site') put(n, { by: 4.9 });
+      else if (n) docks(n, d.kind === 'farm' ? 3 : 4);
+    }
     if (d.kind === 'port') {
+      if (has('cont40')) {
+        yard(-283, 168, 46, 126);
+        for (let i = 0; i < 6; i++) for (let k = 0, kk = 1 + Math.floor(R() * 3); k < kk; k++) cont(-282 + (i % 3) * 3, k * 2.62, 212 + Math.floor(i / 3) * 14);
+        for (let i = 0; i < 4; i++) for (let k = 0; k < 2; k++) cont(-282 + i * 3, k * 2.62, 118);
+        addBox(-279, 219, 10, 28); addBox(-277.5, 118, 13, 12);
+        place(root, 'rtg', -284, 0, 191, 0, { sc: 1.15 }); for (const sx of [-297, -271]) addBox(sx, 191, 2.4, 14);
+        continue;
+      }
       shed(d.bx - 4, d.bz, 26, 10, 14, '#8d9aa6', ry, label, d.color);
       const cc = ['#b03a2e', '#1f618d', '#239b56', '#d4ac0d', '#7d3c98', '#ca6f1e', '#566573'];
       const cg = new THREE.BoxGeometry(2.5, 2.6, 12);
@@ -392,6 +443,17 @@ export function buildWorld(scene, quality) {
       mesh(new THREE.BoxGeometry(1.2, 1.5, 34), crane, -284, 30, 191, root);
     } else if (d.kind === 'quay') {
       // 貨櫃碼頭：岸邊橋式起重機、貨櫃堆場
+      if (has('sts_crane')) {
+        yard(-438, 160, 58, 146);
+        for (const [x0, z0] of [[-440, 106], [-440, 214]]) {
+          for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) for (let k = 0, kk = 1 + Math.floor(R() * 4); k < kk; k++) cont(x0 + i * 3, k * 2.62, z0 + j * 13);
+          addBox(x0 + 4.5, z0 + 6.5, 13, 27);
+        }
+        for (const cz of [140, 182]) {
+          place(root, 'sts_crane', -456, 0, cz); cont(-482, 12.3, cz, Math.PI); conts[conts.length - 1].y = 12.3;
+          for (const [lx, lz] of [[-451, cz - 6], [-451, cz + 6], [-461, cz - 6], [-461, cz + 6]]) addBox(lx, lz, 1.6, 5);
+        }
+      } else {
       const cc = ['#b03a2e', '#1f618d', '#239b56', '#d4ac0d', '#7d3c98', '#ca6f1e', '#566573', '#e5e7e9'];
       const cg = new THREE.BoxGeometry(2.5, 2.6, 12);
       const ctex = cc.map((c, i) => { const t = corrugatedTex(c, i + 3); t.repeat.set(3, 1); return stdMat({ map: t, roughness: 0.55, metalness: 0.35 }); });
@@ -408,14 +470,16 @@ export function buildWorld(scene, quality) {
         mesh(new THREE.CylinderGeometry(0.05, 0.05, 18, 6), stdMat({ color: 0x222222 }), -490, 23, cz, root);
         mesh(cg, ctex[Math.floor(R() * cc.length)], -490, 13, cz, root).rotation.y = Math.PI / 2;
       }
-      const bt = boardTex('⚓ 貨櫃碼頭', '#0d47a1', '#ffffff', 1024, 160);
+      }
+      const bt = boardTex('⚓ 台中港貨櫃中心', '#0d47a1', '#ffffff', 1024, 160);
       const bm = stdMat({ map: bt, emissiveMap: bt, emissive: 0xffffff, emissiveIntensity: 0.15 }); nightMats.push({ mat: bm, on: 1.3 });
       const sg = new THREE.Group(); sg.position.set(-412, 0, 146); sg.rotation.y = Math.PI / 2; root.add(sg);
       mesh(new THREE.BoxGeometry(8, 1.4, 0.15), bm, 0, 4.4, 0, sg); for (const px of [-3, 3]) mesh(new THREE.CylinderGeometry(0.1, 0.12, 4.4, 8), stdMat({ color: 0x8a9096 }), px, 2.2, 0, sg);
     } else if (d.kind === 'farm') {
-      shed(d.bx, d.bz, 18, 9, 14, '#8e2b1f', ry, label, d.color);
+      if (!has('wh_farm')) shed(d.bx, d.bz, 18, 9, 14, '#8e2b1f', ry, label, d.color);
       const silo = stdMat({ color: 0xcfd3d6, roughness: 0.4, metalness: 0.7 });
-      for (const x of [d.bx + 15, d.bx + 21]) { mesh(new THREE.CylinderGeometry(2.6, 2.6, 13, 24), silo, x, 6.5, d.bz - 2, root); mesh(new THREE.ConeGeometry(2.8, 2, 24), silo, x, 14, d.bz - 2, root); addBox(x, d.bz - 2, 5.2, 5.2); }
+      if (has('grainbin')) { for (const x of [d.bx + 18, d.bx + 26]) { place(root, 'grainbin', x, 0, d.bz - 2, 0, { sc: [0.62, 1, 0.62] }); addBox(x, d.bz - 2, 6, 6); } for (let i = 0; i < 4; i++) place(root, 'polytunnel', 203 + i * 6.6, 0, -282, 0, { sc: 1.15 }); addBox(213, -282, 27, 13); }
+      else for (const x of [d.bx + 15, d.bx + 21]) { mesh(new THREE.CylinderGeometry(2.6, 2.6, 13, 24), silo, x, 6.5, d.bz - 2, root); mesh(new THREE.ConeGeometry(2.8, 2, 24), silo, x, 14, d.bz - 2, root); addBox(x, d.bz - 2, 5.2, 5.2); }
       const ft = fieldTex(); ft.repeat.set(4, 2);
       const fm = stdMat({ map: ft, roughness: 1 });
       for (const [x, z] of [[105, -280], [215, -282], [118, -205], [205, -205]]) { const f = mesh(new THREE.PlaneGeometry(36, 26), fm, x, 0.03, z, root, { cast: false }); f.rotation.x = -Math.PI / 2; }
@@ -430,7 +494,8 @@ export function buildWorld(scene, quality) {
         anim.blades.push(hub);
       }
     } else if (d.kind === 'factory') {
-      shed(d.bx + 2, d.bz, 30, 13, 18, '#9aa4ad', ry, label, d.color);
+      if (!has('ind_saw')) shed(d.bx + 2, d.bz, 30, 13, 18, '#9aa4ad', ry, label, d.color);
+      if (has('ind_plant')) { place(root, 'ind_plant', d.bx + 34, 0, 40, -Math.PI / 2, { sc: 0.9 }); addBox(d.bx + 34, 40, 28, 40); }
       const ch = stdMat({ color: 0x7b7d80, roughness: 0.8 });
       for (const z of [d.bz - 24, d.bz + 24]) { mesh(new THREE.CylinderGeometry(1.2, 1.5, 30, 16), ch, d.bx + 4, 15, z, root); mesh(new THREE.CylinderGeometry(1.25, 1.25, 1.5, 16), stdMat({ map: stripeTex('#c62828', '#eeeeee', 6) }), d.bx + 4, 28, z, root); addBox(d.bx + 4, z, 3, 3);
         // v27：煙囪冒煙
@@ -443,7 +508,7 @@ export function buildWorld(scene, quality) {
       const pipe = stdMat({ color: 0xb0792f, roughness: 0.5, metalness: 0.6 });
       for (let k = 0; k < 3; k++) { const pp = mesh(new THREE.CylinderGeometry(0.35, 0.35, 30, 10), pipe, d.bx + 14, 5 + k * 0.9, d.bz - 32, root); pp.rotation.z = Math.PI / 2; pp.rotation.y = Math.PI / 2; }
     } else if (d.kind === 'site') {
-      shed(d.bx, d.bz - 4, 14, 7, 10, '#c9b18b', ry, label, d.color);
+      if (!has('ind_workshop')) shed(d.bx, d.bz - 4, 14, 7, 10, '#c9b18b', ry, label, d.color);
       GRAVEL_ZONES.push({ x: d.x - 30, z: d.z - 6, w: 34, d: 40 });
       const gm = stdMat({ map: gravelTex([150, 130, 100]), roughness: 1 }); gm.map.repeat.set(6, 6);
       const gp = mesh(new THREE.PlaneGeometry(34, 40), gm, d.x - 30, 0.03, d.z - 6, root, { cast: false }); gp.rotation.x = -Math.PI / 2;
@@ -465,15 +530,18 @@ export function buildWorld(scene, quality) {
       mesh(new THREE.BoxGeometry(1.1, 0.8, 0.8), stdMat({ color: 0x333333, metalness: 0.7, roughness: 0.4 }), 0.6, 1.2, 6.6, ex);
       addBox(-182, -116, 6, 6);
       // 塔吊
+      if (has('towercrane')) { place(root, 'towercrane', -205, 0, -135, 0.9, { sc: 1.7 }); addBox(-205, -135, 8, 8); } else {
       const tc = stdMat({ color: 0xe8b500, roughness: 0.5, metalness: 0.5 });
       mesh(new THREE.BoxGeometry(1.6, 40, 1.6), tc, -205, 20, -135, root);
       mesh(new THREE.BoxGeometry(34, 1.2, 1.2), tc, -195, 40, -135, root);
       mesh(new THREE.BoxGeometry(3, 2.5, 3), stdMat({ color: 0x888888 }), -216, 38.5, -135, root);
       addBox(-205, -135, 3, 3);
+      }
       // 紐澤西護欄
+      if (has('jersey')) { scatter(root, 'jersey', [0, 1, 2, 3, 4].map((i) => ({ x: -146, z: -128 + i * 3.05, ry: Math.PI / 2 }))); scatter(root, 'waterbar', [0, 1, 2].map((i) => ({ x: -146 + (i % 2) * 0.1, z: -111 + i * 2.1, ry: Math.PI / 2 }))); scatter(root, 'barricade', [{ x: -149, z: -132, ry: 0.3 }, { x: -176, z: -132, ry: -0.2 }]); scatter(root, 'cones', [{ x: -150, z: -134 }, { x: -172, z: -133, ry: 1 }]); }
       const bar = stdMat({ map: stripeTex('#d62828', '#f2f2f2', 6), roughness: 0.7 });
-      for (let i = 0; i < 6; i++) mesh(new THREE.BoxGeometry(0.6, 0.9, 2), bar, -146, 0.45, -128 + i * 2.2, root);
-    } else {
+      if (!has('jersey')) for (let i = 0; i < 6; i++) mesh(new THREE.BoxGeometry(0.6, 0.9, 2), bar, -146, 0.45, -128 + i * 2.2, root);
+    } else if (!has('wh_big') || !has('row_a')) {
       // 商店：一樓玻璃、上面住家
       const ofs = facades.apartment[0];
       const mm = stdMat({ map: ofs.map.clone(), emissiveMap: ofs.emi.clone(), emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.8 });
@@ -496,6 +564,11 @@ export function buildWorld(scene, quality) {
   // ---------- 加油站 ----------
   {
     mesh(new THREE.PlaneGeometry(30, 30).rotateX(-Math.PI / 2), apronMat, GAS.x, 0.03, GAS.z, root, { cast: false });
+    if (has('gas_canopy') && has('cstore')) {
+      place(root, 'gas_canopy', GAS.x, 0, GAS.z); for (const dx of [-4, 4]) for (const dz of [-1.7, 1.7]) place(root, 'dispenser', GAS.x + dx, 0.2, GAS.z + dz, Math.PI / 2);
+      place(root, 'pricesign', GAS.x - 12.5, 0, GAS.z - 12, Math.PI / 2, { sc: 1.35 }); place(root, 'airwater', GAS.x + 10, 0, GAS.z - 10, -0.6, { sc: 1.1 });
+      place(root, 'cstore', GAS.x + 20, 0, GAS.z, -Math.PI / 2); addBox(GAS.x + 20, GAS.z, 10, 14); scatter(root, 'cones', [{ x: GAS.x + 12, z: GAS.z + 11, ry: 0.5 }]);
+    } else {
     const white = stdMat({ color: 0xf0f0f0, roughness: 0.4 });
     const red = stdMat({ color: 0xc62828, roughness: 0.4 });
     mesh(new THREE.BoxGeometry(18, 0.8, 13), white, GAS.x, 6.4, GAS.z, root);
@@ -513,13 +586,42 @@ export function buildWorld(scene, quality) {
     const bm = stdMat({ map: bt, emissiveMap: bt, emissive: 0xffffff, emissiveIntensity: 0.2 }); nightMats.push({ mat: bm, on: 1.5 });
     mesh(new THREE.BoxGeometry(0.5, 9, 0.5), white, GAS.x - 12, 4.5, GAS.z - 12, root);
     mesh(new THREE.BoxGeometry(6, 1.6, 0.3), bm, GAS.x - 12, 9.5, GAS.z - 12, root, { ry: Math.PI / 2 });
+    }
   }
   // 改裝廠（車庫外觀）
   shed(GARAGE_BLD.x, GARAGE_BLD.z, 16, 9, 20, '#3d4a57', -Math.PI / 2, '🔧 改裝廠', '#1d3557');
 
   // ---------- 隨機大樓 ----------
   let placed = 0, tries = 0;
-  while (placed < 165 && tries < 9000) {
+  if (has('row_a') && has('ind_docks')) {
+    // v47：沿街排（正面朝馬路）→ 市區是透天厝、公寓、辦公大樓，郊區是透天厝、廠房
+    const inT = [['row_a', 3], ['row_b', 3], ['row_d', 3], ['apt_balcony', 2], ['apt_corner', 2], ['apt_modern', 1.5], ['off_brick', 1.5], ['off_glass', 1], ['off_fin', 1.5], ['off_terrace', 0.8], ['apt_tower', 0.7]];
+    const outT = [['row_a', 2], ['row_b', 1.6], ['row_c', 2.4], ['row_d', 1], ['apt_gallery', 1], ['cstore', 0.9], ['ind_workshop', 2.4], ['ind_cold', 0.9], ['ind_docks', 1], ['ind_saw', 0.6], ['ind_frame', 1.2]];
+    const SC = { apt_tower: 0.72, ind_cold: 0.75, ind_docks: 0.72, ind_saw: 0.75, apt_gallery: 0.85, ind_frame: 0.8 };
+    const pick = (T) => { let t = R() * T.reduce((a, b) => a + b[1], 0); for (const [n, w] of T) { t -= w; if (t <= 0) return n; } return T[0][0]; };
+    const put2 = (name, x, z, ry, margin) => {
+      const sc = SC[name] || 1, b = ENV[name].box, w = sizeOf(name).x * sc, dp = sizeOf(name).z * sc, along = Math.abs(Math.cos(ry)) > 0.5, cy = (b.max.z + b.min.z) / 2 * sc;
+      const cx = x + Math.sin(ry) * cy, cz = z + Math.cos(ry) * cy, sx = along ? w : dp, sz = along ? dp : w;
+      if (!free(cx, cz, sx, sz, margin)) return 0;
+      place(root, name, x, 0, z, ry, { sc }); addBox(cx, cz, sx - 0.8, sz - 0.8); placed++; return w;
+    };
+    const maxN = quality === 'low' ? 130 : 185;
+    for (const line of [-80, 80, -240, 240, -400, 400]) for (const ax of ['z', 'x']) for (const side of [1, -1]) {
+      for (let a = -440; a < 440 && placed < maxN;) {
+        const inner = Math.abs(line) < 170 && Math.abs(a) < 175;
+        if (R() < (inner ? 0.12 : 0.4)) { a += 14; continue; }
+        const name = pick(inner ? inT : outT), sc = SC[name] || 1, w = sizeOf(name).x * sc, off = ROAD_W / 2 + 5.3 + ENV[name].box.max.z * sc, c = line + side * off;
+        const ry = ax === 'z' ? (side > 0 ? -Math.PI / 2 : Math.PI / 2) : (side > 0 ? Math.PI : 0);
+        const ok = ax === 'z' ? put2(name, c, a + w / 2, ry, 0.6) : put2(name, a + w / 2, c, ry, 0.6);
+        a += ok ? ok + 1 + R() * 4 : 5;
+      }
+    }
+    // 街廓裡面再補一些
+    for (let i = 0; i < 1200 && placed < maxN + 25; i++) {
+      const x = (R() * 2 - 1) * 440, z = (R() * 2 - 1) * 440, inner = Math.max(Math.abs(x), Math.abs(z)) < 170;
+      put2(pick(inner ? inT : outT), x, z, Math.floor(R() * 4) * Math.PI / 2, 5);
+    }
+  } else while (placed < 165 && tries < 9000) {
     tries++;
     const x = (R() * 2 - 1) * 445, z = (R() * 2 - 1) * 445;
     const inner = Math.max(Math.abs(x), Math.abs(z)) < 170;
@@ -566,8 +668,47 @@ export function buildWorld(scene, quality) {
     crowns.count = trunks.count = n;
     root.add(crowns, trunks);
   };
-  placeTrees(quality === 'low' ? 450 : 850, 455, -1, 1, round, roundM);
-  placeTrees(quality === 'low' ? 900 : 2200, 1200, 8, 160, pine, pineM);
+  if (has('plane')) {
+    // v47：台灣常見的行道樹（大王椰子、榕樹、樟樹類）、香蕉、山上的針葉林和蕨類
+    const list = [], okAt = (x, z) => {
+      if (nearHighway(x, z) || nearStruct(x, z, 4)) return false;
+      if (Math.max(Math.abs(x), Math.abs(z)) < 465) {
+        if (ROADS.some((r) => Math.abs(x - r) < 9 || Math.abs(z - r) < 9)) return false;
+        if (keepAway.some(([kx, kz, d]) => Math.hypot(x - kx, z - kz) < d * 0.7)) return false;
+        if (boxes.some((b) => x > b.minx - 3 && x < b.maxx + 3 && z > b.minz - 3 && z < b.maxz + 3)) return false;
+        if (GRAVEL_ZONES.some((g) => Math.abs(x - g.x) < g.w / 2 + 2 && Math.abs(z - g.z) < g.d / 2 + 2)) return false;
+      }
+      return true;
+    };
+    const add = (kind, x, z, sc, sy = 0.9 + R() * 0.2) => {
+      const tint = new THREE.Color().setHSL(0.24 + R() * 0.1, 0.06 + R() * 0.12, 0.66 + R() * 0.16).multiplyScalar(heightAt(x, z) > 5 ? 0.95 + R() * 0.25 : 1.35);
+      list.push({ kind, x, z, y: Math.max(heightAt(x, z), 0) - 0.1, ry: R() * 6.28, sc, sy, tint });
+    };
+    // 路邊的大王椰子（港區、農業區外環路）和行道樹（市區人行道外側）
+    for (const line of ROADS) for (const ax of ['z', 'x']) for (const side of [1, -1]) {
+      const inner = Math.abs(line) === 80, kind = inner ? (line > 0 ? 'lime' : 'beech') : Math.abs(line) === 400 ? 'palm' : 'banyan', step = inner ? 17 : Math.abs(line) === 400 ? 21 : 26;
+      for (let a = -446; a < 446; a += step * (0.85 + R() * 0.3)) {
+        if (R() < 0.3 || ROADS.some((r) => Math.abs(a - r) < 16)) continue;
+        const o = line + side * (ROAD_W / 2 + 3.9), x = ax === 'z' ? o : a, z = ax === 'z' ? a : o; if (heightAt(x, z) > 1 || !okAt(x, z)) continue;
+        add(kind, x, z, (kind === 'palm' ? 0.5 : kind === 'banyan' ? 0.55 : 0.42) + R() * 0.14);
+      }
+    }
+    const spread = (count, area, minH, maxH, kinds) => {
+      for (let n = 0, t = 0; n < count && t < count * 30; t++) {
+        const x = (R() * 2 - 1) * area, z = (R() * 2 - 1) * area, h = heightAt(x, z); if (h < minH || h > maxH || !okAt(x, z)) continue;
+        let w = R() * kinds.reduce((q, k) => q + k[1], 0), kind = kinds[0][0]; for (const [k, v] of kinds) { w -= v; if (w <= 0) { kind = k; break; } }
+        add(kind, x, z, kind === 'bush' ? 0.8 + R() * 0.7 : kind === 'banana' ? 0.8 + R() * 0.4 : kind === 'fern' ? 0.7 + R() * 0.4 : (0.45 + R() * 0.4)); n++;
+      }
+    };
+    const lo = quality === 'low';
+    spread(lo ? 420 : 900, 455, -1, 1, [['plane', 2], ['banyan', 3], ['lime', 2], ['beech', 2], ['palm', 1], ['banana', 1.2], ['bush', 3]]);
+    spread(lo ? 2400 : 8500, 1050, 5, 95, [['beech', 3], ['lime', 3], ['plane', 2], ['banyan', 1.5], ['fern', 1], ['pine', 1.5], ['spruce', 1]]);
+    spread(lo ? 1200 : 4200, 1150, 60, 175, [['spruce', 4], ['pine', 3], ['beech', 1]]);
+    buildTrees(root, list, { addSnow, low: lo });
+  } else {
+    placeTrees(quality === 'low' ? 450 : 850, 455, -1, 1, round, roundM);
+    placeTrees(quality === 'low' ? 900 : 2200, 1200, 8, 160, pine, pineM);
+  }
 
   // ---------- 城外國道、收費站、隧道、林場 ----------
   const lampSpots = [];
@@ -616,10 +757,42 @@ export function buildWorld(scene, quality) {
     m4.compose(new THREE.Vector3(l.x, y, l.z), q, one);
     poles.setMatrixAt(i, m4); arms.setMatrixAt(i, m4); heads.setMatrixAt(i, m4);
     const hx = l.x + Math.sin(l.ry) * 2.4, hz = l.z + Math.cos(l.ry) * 2.4;
-    lampHeads.push(new THREE.Vector3(hx, y + 8.6, hz));
+    lampHeads.push(new THREE.Vector3(hx, y + 8, hz));
     m4.makeTranslation(hx, y + 0.06, hz); lampPools.setMatrixAt(i, m4);
   });
-  root.add(poles, arms, heads, lampPools);
+  for (const d of DEPOTS) if (d.kind !== 'lumber') { const k = Math.hypot(d.x - d.bx, d.z - d.bz); lampHeads.push(new THREE.Vector3(d.x + (d.bx - d.x) / k * 11, 6.6, d.z + (d.bz - d.z) / k * 11)); }
+  lampHeads.push(new THREE.Vector3(GAS.x - 4, 5.4, GAS.z), new THREE.Vector3(GAS.x + 4, 5.4, GAS.z)); // v47：裝卸區、加油站晚上也有燈光
+  if (has('lamp_city')) { scatter(root, 'lamp_city', lampSpots, { far: 520 }); root.add(lampPools); }
+  else root.add(poles, arms, heads, lampPools);
+
+  // ---------- v47：電線桿＋電線、公車亭、高壓電塔 ----------
+  if (has('utilpole')) {
+    const poles2 = [], wire = [], line3 = (a, b, sag, dy, off) => {
+      const n = 8, dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz), px = -dz / L * off, pz = dx / L * off; let pr = null;
+      for (let i = 0; i <= n; i++) { const t = i / n, q = [a.x + dx * t + px, a.y + (b.y - a.y) * t + dy - sag * 4 * t * (1 - t), a.z + dz * t + pz]; if (pr) wire.push(...pr, ...q); pr = q; }
+    };
+    for (const line of [-400, -240, 240, 400]) for (const ax of ['z', 'x']) {
+      let prev = null;
+      for (let a = -440; a <= 440; a += 44) {
+        const o = line - (ROAD_W / 2 + 2.6), x = ax === 'z' ? o : a, z = ax === 'z' ? a : o;
+        if (ROADS.some((r) => Math.abs(a - r) < 13) || nearStruct(x, z, 5) || nearHighway(x, z) || heightAt(x, z) > 1 || DEPOTS.some((d) => Math.hypot(x - d.x, z - d.z) < 18) || boxes.some((b) => x > b.minx - 1 && x < b.maxx + 1 && z > b.minz - 1 && z < b.maxz + 1)) { prev = null; continue; }
+        const it = { x, y: 0, z, ry: ax === 'z' ? 0 : Math.PI / 2 }; poles2.push(it); addBox(x, z, 0.5, 0.5);
+        if (prev && Math.abs(a - prev.a) < 60) for (const off of [-0.9, 0, 0.9]) line3(prev, it, 0.7, 11.6, off);
+        prev = Object.assign(it, { a });
+      }
+    }
+    scatter(root, 'utilpole', poles2, { far: 380 });
+    // 山腰高壓電塔
+    const tw = []; for (let i = 0; i < 9; i++) { const x = -420 + i * 118, z = 600 + Math.sin(i * 1.3) * 60; if (!nearHighway(x, z)) tw.push({ x, y: Math.max(0, heightAt(x, z)) - 0.4, z, ry: Math.PI / 2 }); }
+    scatter(root, 'pylon', tw, { cell: 400 });
+    for (let i = 1; i < tw.length; i++) if (tw[i].x - tw[i - 1].x < 130) for (const [dy, off] of [[33, -6], [33, 6], [27.5, -5.5], [27.5, 5.5]]) line3(tw[i - 1], tw[i], 4, dy, off);
+    const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3)); root.add(new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0x14161a, transparent: true, opacity: 0.75 })));
+    const bs = []; for (const [line, a, side, ax] of [[-80, -25, 1, 'z'], [80, -120, -1, 'z'], [-80, -30, -1, 'x'], [80, 48, 1, 'x'], [-80, 150, 1, 'x'], [80, 150, -1, 'z'], [-80, -160, -1, 'z'], [80, -165, 1, 'x']]) {
+      const o = line + side * (ROAD_W / 2 + 2.1); bs.push(ax === 'z' ? { x: o, y: 0.16, z: a, ry: side > 0 ? -Math.PI / 2 : Math.PI / 2 } : { x: a, y: 0.16, z: o, ry: side > 0 ? Math.PI : 0 });
+    }
+    scatter(root, 'busstop', bs, { far: 260 }); for (const b of bs) addBox(b.x, b.z, Math.abs(Math.sin(b.ry)) > 0.5 ? 1.6 : 4, Math.abs(Math.sin(b.ry)) > 0.5 ? 4 : 1.6);
+  }
+  if (conts.length) scatter(root, 'cont40', conts);
 
   // ---------- 紅綠燈 ----------
   for (const axis of ['z', 'x']) for (const c of ['r', 'y', 'g']) {
@@ -627,7 +800,12 @@ export function buildWorld(scene, quality) {
   }
   const tlPole = stdMat({ color: 0x444a50, roughness: 0.5, metalness: 0.6 });
   const lens = new THREE.CylinderGeometry(0.16, 0.16, 0.08, 14).rotateX(Math.PI / 2);
-  for (const cx of LIGHT_LINES) for (const cz of LIGHT_LINES) {
+  if (has('signal')) {
+    const by = { z: [], x: [] };
+    for (const cx of LIGHT_LINES) for (const cz of LIGHT_LINES) for (const [dx, dz, ry, axis] of [[-8.5, -8.5, 0, 'z'], [8.5, 8.5, Math.PI, 'z'], [-8.5, 8.5, Math.PI / 2, 'x'], [8.5, -8.5, -Math.PI / 2, 'x']]) by[axis].push({ x: cx + dx, z: cz + dz, ry });
+    scatter(root, 'signal', [...by.z, ...by.x], { only: ['VC', 'PED', 'ROADNAME'], far: 420 });
+    for (const axis of ['z', 'x']) scatter(root, 'signal', by[axis], { only: ['LR', 'LY', 'LG'], override: { LR: tlMats[axis].r, LY: tlMats[axis].y, LG: tlMats[axis].g }, cast: false });
+  } else for (const cx of LIGHT_LINES) for (const cz of LIGHT_LINES) {
     for (const [dx, dz, ry, axis] of [[-8.5, -8.5, 0, 'z'], [8.5, 8.5, Math.PI, 'z'], [-8.5, 8.5, Math.PI / 2, 'x'], [8.5, -8.5, -Math.PI / 2, 'x']]) {
       const g = new THREE.Group(); g.position.set(cx + dx, 0, cz + dz); g.rotation.y = ry; root.add(g);
       mesh(new THREE.CylinderGeometry(0.12, 0.15, 6, 8), tlPole, 0, 3, 0, g);

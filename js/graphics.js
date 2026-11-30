@@ -48,6 +48,8 @@ export async function createPost(renderer, scene, camera, Q) {
     gtao.updateGtaoMaterial({ radius: 1.2, distanceExponent: 1.6, thickness: 2.0, scale: 1.0, samples: Q.ssaoSamples });
     gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
     gtao.blendIntensity = Q.ssaoBlend;
+    const ov = gtao.overrideVisibility.bind(gtao); // 樹葉立牌是透空的，算角落陰影時要先藏起來（不然會變一塊方形黑影）
+    gtao.overrideVisibility = () => { ov(); scene.traverse((o) => { if (o.userData.noAO) o.visible = false; }); };
     composer.addPass(gtao);
   }
   const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.35, 0.45, 1.6); // 車燈、路燈這種很亮的東西會發光

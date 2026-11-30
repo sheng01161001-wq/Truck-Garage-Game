@@ -6,6 +6,9 @@ import {
 } from './js/world.js';
 import { buildRig, setTruckLights, setTruckGLB } from './js/truck.js';
 import { loadTruckModels, status as MODEL_STATUS, failedModels, allModelsOk } from './js/modelLoader.js';
+import { loadEnv, envFailed, envStatus } from './js/envLoader.js';
+import { updateTrees } from './js/trees.js';
+import { updateScenery } from './js/scenery.js';
 import { createEnv } from './js/env.js';
 import { createRenderer, setupShadows, createPost, updatePost } from './js/graphics.js';
 import { createTraffic } from './js/traffic.js';
@@ -14,7 +17,7 @@ import { drawCluster, drawMinimap, computeRoute, drawWorldMap, mapBounds } from 
 import { clamp, wrapAngle } from './js/util.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v46';
+const VERSION = 'v47';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 if (IS_TOUCH) document.body.classList.add('touch');
@@ -294,6 +297,8 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 3000);
 const env = createEnv(renderer, scene);
 setupShadows(env.sun, GQ);
+// v47：場景模型（建築、工業、街道、樹木）先載好再蓋世界；載不到的那包會用程式畫的簡單場景，並在開始前明確告訴玩家
+await loadEnv({ onProgress: (k) => { $('#loadMsg').textContent = `載入寫實場景 ${Math.round(k * 100)}%`; } }).catch((e) => console.error('場景素材載入失敗', e));
 buildWorld(scene, HIGH ? 'high' : 'low');
 // 車流密度：少／中／多（多的時候路口會塞車）
 const DENSITY = { few: [10, 4], normal: [HIGH ? 22 : 14, HIGH ? 8 : 5], many: [HIGH ? 38 : 26, HIGH ? 12 : 8] }[save.settings.traffic] || [14, 5];
@@ -1871,7 +1876,7 @@ function frame(dt) {
   if (rig.rainbowGlow) { const c = new THREE.Color().setHSL((S.time * 0.5) % 1, 1, 0.55); rig.glowMat.color.copy(c); rig.glowLight.color.copy(c); }
   // 紅綠燈、車流、路燈光
   updateTrafficLights(S.time);
-  updateWorldAnim(S.time, dt);
+  updateWorldAnim(S.time, dt); updateTrees(camera.position); updateScenery(camera.position, dt);
   updateDayCycle(dt);
   updateMeta(dt);
   updateSpray(dt);
@@ -2096,7 +2101,7 @@ function renderMenu() {
       <div><kbd>T</kbd> 換時間　<kbd>Y</kbd> 換天氣　<kbd>G</kbd> 改裝廠　<kbd>N</kbd> 聲音　<kbd>Backspace</kbd> 回廠</div>
       <div class="tip">平板手機用畫面上的按鈕。按「📋 接單」到貨運市場挑貨物 → 開到裝貨區倒車接拖車（F）→ 跟著橘色導航線送到卸貨區停好就會自動卸貨。</div></div>
       <button class="big-act gold" data-act="tutorial">🎓 重新開始新手教學</button>
-      <div class="studio-note">素材授權：卡車模型 "Tractor Unit"、"Long-Nose Truck" by vinish.dev（CC BY 4.0）；材質、天空 Poly Haven、ambientCG（CC0）；路上車輛 Kenney（CC0）；聲音 Pixabay。完整清單見 ASSET_CREDITS.md。</div>`;
+      <div class="studio-note">素材授權：卡車模型 "Tractor Unit"、"Long-Nose Truck"，建築、工業、街道、樹木模型（約 50 個）by vinish.dev（CC BY 4.0，有修改）；材質、天空 Poly Haven、ambientCG（CC0）；路上車輛 Kenney（CC0）；聲音 Pixabay。完整清單見 ASSET_CREDITS.md。</div>`;
   }
   $('#menuBody').innerHTML = h;
 }
@@ -2175,10 +2180,15 @@ rebuildRig(save.truck);
 // v46：寫實模型先載好才能開始（不會先看到方塊車）；載不到就明確顯示哪個檔、什麼原因，由玩家決定重試或用簡單模型
 let modelsReady = save.settings.glb === false;
 const hideRig = (h) => { S.hideRig = h; placeRig(); };
+function envNotice() { // 場景素材沒載到：明確顯示，不偷偷換成簡單場景
+  const f = envFailed(); if (!f.length) return;
+  $('#modelError').innerHTML = `<h3>⚠️ 有場景模型載入失敗</h3><p>下面這些現在是<b>簡單場景</b>：</p><ul>${f.map((x) => `<li><b>${escapeHtml(x.name)}</b><small>${escapeHtml(x.error)}</small></li>`).join('')}</ul><div class="opts"><button class="opt sel" data-me="reload">🔄 重新載入遊戲</button><button class="opt" data-me="envok">先這樣玩</button></div>`;
+  $('#modelError').classList.remove('hidden');
+}
 async function bootModels() {
   modelsReady = false; $('#modelError').classList.add('hidden'); $('#startBtn').disabled = true;
   const ok = await loadTruckModels({ lite: LOWQ, onProgress: (k) => { $('#loadMsg').textContent = `載入寫實卡車模型 ${Math.round(k * 100)}%`; } });
-  if (ok) { modelsReady = true; S.hideRig = false; rebuildRig(inGarage() ? draft : save.truck); $('#loadMsg').textContent = ''; $('#startBtn').disabled = false; if (window.__autoStart) { window.__autoStart = false; startDriving(true); } return true; }
+  if (ok) { modelsReady = true; S.hideRig = false; rebuildRig(inGarage() ? draft : save.truck); $('#loadMsg').textContent = ''; $('#startBtn').disabled = false; envNotice(); if (window.__autoStart) { window.__autoStart = false; startDriving(true); } return true; }
   const f = failedModels(); $('#loadMsg').textContent = '';
   $('#modelError').innerHTML = `<h3>❌ 寫實卡車模型載入失敗</h3><p>下面的檔案沒有載到，所以現在<b>不是</b>寫實模型：</p><ul>${f.map((x) => `<li><b>${escapeHtml(x.name)}</b><small>${escapeHtml(x.error)}</small></li>`).join('')}</ul><div class="opts"><button class="opt sel" data-me="retry">🔄 重新載入</button><button class="opt" data-me="simple">先用簡單模型玩</button></div>`;
   $('#modelError').classList.remove('hidden'); return false;
@@ -2186,14 +2196,16 @@ async function bootModels() {
 $('#modelError').addEventListener('click', (e) => {
   const b = e.target.closest('[data-me]'); if (!b) return;
   if (b.dataset.me === 'retry') { bootModels(); return; }
-  modelsReady = true; S.hideRig = false; setTruckGLB(false); rebuildRig(save.truck); $('#modelError').classList.add('hidden'); $('#startBtn').disabled = false; $('#simpleBadge').classList.remove('hidden'); if (window.__autoStart) { window.__autoStart = false; startDriving(true); }
+  if (b.dataset.me === 'reload') { persist(); location.reload(); return; }
+  if (b.dataset.me === 'envok') { $('#modelError').classList.add('hidden'); return; }
+  modelsReady = true; S.hideRig = false; setTruckGLB(false); rebuildRig(save.truck); $('#modelError').classList.add('hidden'); $('#startBtn').disabled = false; $('#simpleBadge').classList.remove('hidden'); envNotice(); if (window.__autoStart) { window.__autoStart = false; startDriving(true); }
 });
 // 設定頁：每個模型的載入狀態
 function modelStatusHtml() {
   const on = !!(rig && rig.realModel), tr = !!(rig && rig.realTrailer);
-  return `<div class="studio-note"><b>🚚 卡車模型狀態</b>　現在畫面上：車頭 <b class="${on ? 'pos' : 'neg'}">${on ? '寫實模型' : '簡單模型'}</b>、拖車 <b class="${tr ? 'pos' : 'neg'}">${tr ? '寫實模型' : '簡單模型'}</b></div><div class="mstat">${Object.values(MODEL_STATUS).map((x) => `<div><span>${x.state === 'ok' ? '✅' : x.state === 'fail' ? '❌' : '⏳'} ${x.name}</span><small>${x.state === 'ok' ? `${x.file}　${(x.bytes / 1048576).toFixed(2)} MB　${x.tris.toLocaleString()} 個三角形　${x.ms} 毫秒${x.tried.length ? '　⚠ 用備用檔：' + escapeHtml(x.tried.join('；')) : ''}` : x.state === 'fail' ? escapeHtml(x.error) : '還沒載入'}</small><small>${x.credit}</small></div>`).join('')}</div>`;
+  return `<div class="studio-note"><b>🚚 卡車模型狀態</b>　現在畫面上：車頭 <b class="${on ? 'pos' : 'neg'}">${on ? '寫實模型' : '簡單模型'}</b>、拖車 <b class="${tr ? 'pos' : 'neg'}">${tr ? '寫實模型' : '簡單模型'}</b></div><div class="mstat">${[...Object.values(MODEL_STATUS), ...Object.values(envStatus)].map((x) => `<div><span>${x.state === 'ok' ? '✅' : x.state === 'fail' ? '❌' : '⏳'} ${x.name}</span><small>${x.state === 'ok' ? `${x.file}　${(x.bytes / 1048576).toFixed(2)} MB　${x.tris.toLocaleString()} 個三角形　${x.ms} 毫秒${x.tried.length ? '　⚠ 用備用檔：' + escapeHtml(x.tried.join('；')) : ''}` : x.state === 'fail' ? escapeHtml(x.error) : '還沒載入'}</small><small>${x.credit}</small></div>`).join('')}</div>`;
 }
-if (modelsReady) $('#simpleBadge').classList.remove('hidden'); else { hideRig(true); bootModels(); }
+if (modelsReady) { $('#simpleBadge').classList.remove('hidden'); envNotice(); } else { hideRig(true); bootModels(); }
 applyEnv();
 resize();
 updateCoins();

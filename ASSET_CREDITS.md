@@ -15,6 +15,17 @@
 | models/props/*.glb（改裝廠道具） | https://polyhaven.com/models | Poly Haven | CC0 |
 | models/truck/truck.glb、assets/side/blender/* | 自己用 Blender 指令建模（tools/blender/build_truck.py） | 卡車改裝王 | 原創 |
 
+### 場景模型（v47）
+處理程式 tools/blender/build_environment.py、build_tree_atlas.py。下面沒特別寫的都是 **"模型名" by vinish.dev（https://vinish.dev/free-3d-models/），CC BY 4.0；修改：去掉基地與路邊車、合併材質、減面、Draco 壓縮**。
+
+| 檔案 | 用到的 vinish.dev 模型（分類／模型名） | 自己用 Blender 建的（原創） |
+|---|---|---|
+| public/assets/buildings/city.glb | apartment-buildings：Balcony Apartment Building、Concrete Tower Block、Corner Apartments with Shops、Gallery-Access Apartments、Modern Apartment Building；office-buildings：Brick Office Block、Glass Office Block、Concrete Fin Office、Terraced Office | 台灣透天厝 4 種（鐵窗、招牌、騎樓、水塔、鐵皮加蓋）、便利商店 |
+| public/assets/buildings/industry.glb | factories-and-warehouses：Warehouse with Loading Docks、Cold Storage Warehouse、Small Workshop、Sawtooth Roof Factory、Process Plant with Tanks、Steel Frame Shed；cranes-and-lifts：Rubber-Tyred Gantry Crane、Self-Erecting Tower Crane；cargo-ships-and-tankers：Large Container Ship；warehouse：Counterbalance Forklift、Loading Dock Door、Shrink-Wrapped Pallet；farm-buildings：Grain Bin、Polytunnel | 20／40 呎貨櫃、岸邊橋式起重機、物流倉庫 3 種 |
+| public/assets/environment/street.glb | street-lamps：Cobra Head Street Light；highway-kit：Twin-Arm Highway Light、Median Barrier Glare Screen、Highway Noise Wall、Overhead Sign Gantry；power-lines-and-substations：Concrete Utility Pole、Lattice Transmission Tower；bus-stops-and-shelters：Bus Shelter with Light Box；gas-station：Fuel Dispenser、Price Sign Pylon、Air and Water Machine；traffic-lights-and-barriers：Jersey Barrier、Highway Crash Cushion、Traffic Cone Set、Road Barricade、Water-Filled Barrier | 台灣橫式紅綠燈、加油站雨遮 |
+| public/assets/environment/trees.glb、tree_atlas.webp | broadleaf-trees：Plane Tree、Spreading Oak、Lime Tree、Beech Tree；palms：Royal Palm、Banana Plant、Tree Fern；conifers：Norway Spruce、Scots Pine；bushes-and-hedges：Hydrangea Bush | （遠景立牌圖是用上面模型算圖） |
+| 國道 W 型護欄（js/highway.js） | | 程式建立斷面（原創） |
+
 授權全文：CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ ；CC0 https://creativecommons.org/publicdomain/zero/1.0/
 
 ## 材質（PBR 貼圖：顏色、法線、粗糙度、環境遮蔽）
@@ -23,6 +34,8 @@
 | public/assets/roads/Road012A/* | ambientCG — Road012A（https://ambientcg.com/view?id=Road012A） | CC0 |
 | public/assets/roads/Asphalt026C/* | ambientCG — Asphalt026C（https://ambientcg.com/view?id=Asphalt026C） | CC0 |
 | public/assets/textures/Concrete047A/* | ambientCG — Concrete047A（https://ambientcg.com/view?id=Concrete047A） | CC0 |
+| public/assets/roads/Concrete034/*、PavingStones136/*（水泥場地、人行道） | ambientCG（https://ambientcg.com/view?id=Concrete034 、?id=PavingStones136） | CC0 |
+| public/assets/buildings/Tiles133A、Tiles139、PaintedPlaster017、CorrugatedSteel005（外牆磁磚、粉刷、鐵皮） | ambientCG（https://ambientcg.com/view?id=名稱） | CC0 |
 | textures/*.jpg（柏油、人行道、紅磚、草地） | Poly Haven（textures/LICENSE_PolyHaven.txt） | CC0 |
 
 ## HDRI 天空（環境光與反射）

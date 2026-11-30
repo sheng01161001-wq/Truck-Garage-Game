@@ -553,8 +553,9 @@ export function buildHighway(root, ctx) {
   markerPosts.castShadow = true; root.add(markerPosts); root.add(reflectors);
 
   // ---- 護欄（隧道裡沒有） ----
-  const railMat = stdMat({ color: 0xb8bec4, roughness: 0.35, metalness: 0.85, side: THREE.DoubleSide });
-  const postG = new THREE.BoxGeometry(0.15, 0.9, 0.15).translate(0, 0.45, 0);
+  const railMat = stdMat({ color: 0xc2c8cc, roughness: 0.42, metalness: 0.55, side: THREE.DoubleSide });
+  const postG = new THREE.BoxGeometry(0.12, 0.92, 0.18).translate(0, 0.46, 0);
+  const W_RAIL = [[0.48, 0.02], [0.53, 0.085], [0.6, 0.085], [0.655, 0.01], [0.69, 0.01], [0.745, 0.085], [0.815, 0.085], [0.865, 0.02]]; // v47：W 型護欄斷面（高度、凸出）
   const postSpots = [];
   for (const side of [-1, 1]) {
     const rp = [], ri = [];
@@ -562,18 +563,18 @@ export function buildHighway(root, ctx) {
     for (let i = 2; i < NP; i++) {
       const p = PTS[i], ok = !p.tun;
       if (!ok) { run = 0; continue; }
-      const o = side * (p.w + 0.9), a = P2W(p, o, 0.55), b = P2W(p, o, 0.85);
-      const base = rp.length / 3; rp.push(a.x, a.y, a.z, b.x, b.y, b.z);
-      if (run > 0) ri.push(base - 2, base, base - 1, base - 1, base, base + 1);
+      const o = side * (p.w + 0.9), base = rp.length / 3, nW = W_RAIL.length;
+      for (const [dy, dp] of W_RAIL) { const a = P2W(p, o - side * dp, dy); rp.push(a.x, a.y, a.z); }
+      if (run > 0) for (let k = 0; k < nW - 1; k++) ri.push(base - nW + k, base + k, base - nW + k + 1, base - nW + k + 1, base + k, base + k + 1);
       run++;
-      postSpots.push(P2W(p, o + side * 0.1, 0));
+      const ps = P2W(p, o + side * 0.1, 0); ps.hd = p.hd || 0; postSpots.push(ps);
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); g.setIndex(ri); g.computeVertexNormals();
     const m = new THREE.Mesh(g, railMat); m.castShadow = true; root.add(m);
   }
   const posts = new THREE.InstancedMesh(postG, stdMat({ color: 0x8a9096, roughness: 0.5, metalness: 0.7 }), postSpots.length);
   const m4 = new THREE.Matrix4();
-  postSpots.forEach((v, i) => { m4.makeTranslation(v.x, v.y, v.z); posts.setMatrixAt(i, m4); });
+  postSpots.forEach((v, i) => { m4.makeRotationY(v.hd); m4.setPosition(v.x, v.y, v.z); posts.setMatrixAt(i, m4); });
   posts.castShadow = true; root.add(posts);
 
   // ---- 路燈（每 40 公尺，左右交錯；隧道裡用隧道燈） ----

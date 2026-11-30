@@ -16,8 +16,9 @@ export const MODELS = {};   // key → 準備好的 scene
 export const status = {};   // key → { state: 'wait'|'loading'|'ok'|'fail', name, file, bytes, tris, meshes, ms, error, tried, credit }
 for (const [k, f] of Object.entries(MODEL_FILES)) status[k] = { state: 'wait', name: f.name, credit: f.credit };
 
+export const ASSET_DIR = DIR;
 let loaderP = null;
-function getLoader() {
+export function getLoader() {
   if (!loaderP) loaderP = Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/loaders/DRACOLoader.js')]).then(([{ GLTFLoader }, { DRACOLoader }]) => {
     const d = new DRACOLoader(); d.setDecoderPath(DRACO);
     const l = new GLTFLoader(); l.setDRACOLoader(d); return l;
@@ -25,7 +26,7 @@ function getLoader() {
   return loaderP;
 }
 // 下載（有進度；30 秒都沒有新資料就算斷線）
-async function download(url, onBytes) {
+export async function download(url, onBytes) {
   const ctl = new AbortController(); let timer = 0;
   const alive = () => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 30000); };
   try {
