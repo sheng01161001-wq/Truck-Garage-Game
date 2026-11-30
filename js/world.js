@@ -760,7 +760,7 @@ export function buildWorld(scene, quality) {
     lampHeads.push(new THREE.Vector3(hx, y + 8, hz));
     m4.makeTranslation(hx, y + 0.06, hz); lampPools.setMatrixAt(i, m4);
   });
-  for (const d of DEPOTS) if (d.kind !== 'lumber') { const k = Math.hypot(d.x - d.bx, d.z - d.bz); lampHeads.push(new THREE.Vector3(d.x + (d.bx - d.x) / k * 11, 6.6, d.z + (d.bz - d.z) / k * 11)); }
+  for (const d of DEPOTS) if (d.kind !== 'lumber') { const k = Math.hypot(d.x - d.bx, d.z - d.bz); lampHeads.push(new THREE.Vector3(d.x + (d.bx - d.x) / k * 2, 10, d.z + (d.bz - d.z) / k * 2)); }
   lampHeads.push(new THREE.Vector3(GAS.x - 4, 5.4, GAS.z), new THREE.Vector3(GAS.x + 4, 5.4, GAS.z)); // v47：裝卸區、加油站晚上也有燈光
   if (has('lamp_city')) { scatter(root, 'lamp_city', lampSpots, { far: 520 }); root.add(lampPools); }
   else root.add(poles, arms, heads, lampPools);

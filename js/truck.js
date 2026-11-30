@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { makeCanvas, rng, shade, luminance, FONT, makeNoise } from './util.js';
+import { canvasTex, makeCanvas, rng, shade, luminance, FONT, makeNoise } from './util.js';
 import { MODELS } from './modelLoader.js';
 import { setTruckDirt, withAO } from './truckMaterials.js';
 import { paintAtlas } from './truckCustomization.js';
@@ -304,6 +304,15 @@ function ribNormal() {
   return RIB;
 }
 
+// v48：近燈截止線（真車一樣，水平線以上只剩一點點光），不然照到淺色牆面會爆白。全部卡車共用一張
+let cutTex = null;
+function cutoffTexture() {
+  if (!cutTex) cutTex = canvasTex(64, 256, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#080808'); g.addColorStop(0.48, '#141414'); g.addColorStop(0.53, '#ffffff'); g.addColorStop(0.7, '#ffffff'); g.addColorStop(1, '#c8c8c8');
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+  });
+  return cutTex;
+}
 // v32：大燈光錐、路面光斑的漸層貼圖
 const BEAM_TEX = {};
 function beamTexture(kind) {
@@ -660,7 +669,7 @@ export function buildRig(cfg, dirt = 0) {
   for (const sx of [1, -1]) {
     const sp = new THREE.SpotLight(HEAD_COL[cfg.headlight] || 0xfff2dd, 0, 90, 0.5, 0.55, 1.2);
     sp.position.set(sx * 0.9, hy, hz); sp.target.position.set(sx * 1.5, 0, hz + 30);
-    sp.userData.keep = sp.target.userData.keep = true;
+    sp.userData.keep = sp.target.userData.keep = true; sp.map = cutoffTexture();
     C.add(sp, sp.target); spots.push(sp);
   }
   // v32：晚上看得到的大燈光錐（從燈往前斜下打到路面）＋路面上的光斑

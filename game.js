@@ -17,7 +17,7 @@ import { drawCluster, drawMinimap, computeRoute, drawWorldMap, mapBounds } from 
 import { clamp, wrapAngle } from './js/util.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v47';
+const VERSION = 'v48';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 if (IS_TOUCH) document.body.classList.add('touch');
@@ -1863,7 +1863,7 @@ function frame(dt) {
   const braking = S.mode === 'drive' && ((input.down && S.gear > 0) || (input.up && S.gear < 0) || Math.abs(S.v) < 0.05);
   setTruckLights({ head: S.lights, brake: braking, indL: S.blink && (S.ind === 'L' || S.ind === 'H'), indR: S.blink && (S.ind === 'R' || S.ind === 'H'), reverse: S.gear < 0 });
   const lightsOn = S.lights && !inGarage();
-  rig.spots.forEach((s) => { s.intensity = lightsOn ? (S.highBeam ? 1500 : 900) : 0; s.distance = S.highBeam ? 160 : 90; s.angle = S.highBeam ? 0.42 : 0.5; });
+  rig.spots.forEach((s) => { s.intensity = lightsOn ? (S.highBeam ? 1500 : 900) : 0; s.distance = S.highBeam ? 160 : 90; s.angle = S.highBeam ? 0.42 : 0.5; s.target.position.y = S.highBeam ? 6 : 0; }); // 遠燈：抬高光束（截止線跟著抬高）
   if (rig.dome) rig.dome.intensity = S.dome && !inGarage() ? (rig.realModel ? 9 : 2.4) : 0;
   if (rig.fill) rig.fill.intensity = S.mode === 'drive' && S.cam === 2 ? (9 * (1 - env.state.night) + 1.2) * (env.state.wet ? 0.6 : 1) : 0;
   if (S.mode === 'drive' && Math.abs(S.v) > 20) S.shake = Math.max(S.shake, (Math.abs(S.v) - 20) * 0.004); // v39：高速時鏡頭輕微震動
