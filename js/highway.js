@@ -110,7 +110,7 @@ export function hwAt(s, o = 0) {
   const f = clamp(s / DS, 0, NP - 1), i = Math.min(NP - 2, Math.floor(f)), t = f - i, a = PTS[i], b = PTS[i + 1];
   const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
   const hd = a.hd + (b.hd - a.hd) * t, rx = -Math.cos(hd), rz = Math.sin(hd);
-  return { x: x + rx * o, z: z + rz * o, y: a.y + (b.y - a.y) * t, hd, grade: (b.y - a.y) / DS };
+  return { x: x + rx * o, z: z + rz * o, y: a.y + (b.y - a.y) * t, hd, w: a.w + (b.w - a.w) * t, grade: (b.y - a.y) / DS };
 }
 export const inCity = (x, z) => Math.abs(x) <= CITY && Math.abs(z) <= CITY;
 // N：依道路區段回傳實際速限（km/h），市區、國道與山路採不同限制。

@@ -168,6 +168,8 @@
   <div class="showroom-tip">拖曳畫面旋轉視角　・　滾輪縮放　・　選擇改裝項目自動靠近零件</div>
 </div>
 
+<div id="modelError" class="hidden" role="alert"></div>
+<div id="simpleBadge" class="hidden">⚠ 目前是簡單模型（不是寫實模型）：到「設定 → 卡車模型」切換</div>
 <div id="toast"></div>
 <div id="popup"></div>
 <div id="ver"></div>
@@ -175,7 +177,7 @@
 <script type="module" src="game.js"></script>
 <script>
   setTimeout(function () {
-    if (document.getElementById("startBtn").disabled) document.getElementById("loadMsg").textContent = "載入失敗或網路太慢，請檢查網路後重新整理頁面";
+    if (document.getElementById("startBtn").disabled && /^載入中/.test(document.getElementById("loadMsg").textContent)) document.getElementById("loadMsg").textContent = "載入失敗或網路太慢，請檢查網路後重新整理頁面";
   }, 15000);
 </script>
 </body>

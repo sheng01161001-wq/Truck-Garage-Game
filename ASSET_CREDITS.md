@@ -7,6 +7,10 @@
 |---|---|---|---|
 | public/assets/trucks/tractor-unit.glb | https://vinish.dev/free-3d-models/trucks | vinish.dev | **CC BY 4.0** — "Tractor Unit" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0 |
 | public/assets/trucks/long-nose-truck.glb | https://vinish.dev/free-3d-models/trucks | vinish.dev | **CC BY 4.0** — "Long-Nose Truck" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0 |
+| public/assets/trucks/tractor-unit.draco.glb、.lite.glb | 上面 Tractor Unit 修改：烘接觸陰影（頂點 AO）、Draco 壓縮；lite 另外減面到 40% | vinish.dev（修改：卡車改裝王） | **CC BY 4.0** |
+| public/assets/trucks/long-nose-truck.draco.glb、.lite.glb | 上面 Long-Nose Truck 修改：同上 | vinish.dev（修改：卡車改裝王） | **CC BY 4.0** |
+| public/assets/trucks/kits.glb（立體改裝件） | 自己用 Blender 建模（tools/blender/build_trailer_kits.py） | 卡車改裝王 | 原創 |
+| public/assets/trailers/semi-trailer.glb（半拖車） | 自己用 Blender 建模（同上）；輪子用 Tractor Unit 的輪子 | 卡車改裝王 | 原創 |
 | models/cars/*.glb（路上的小客車、計程車、貨車等 13 台） | https://kenney.nl/assets/car-kit | Kenney | CC0（models/cars/License_Kenney.txt） |
 | models/props/*.glb（改裝廠道具） | https://kenney.nl | Kenney | CC0 |
 | models/truck/truck.glb、assets/side/blender/* | 自己用 Blender 指令建模（tools/blender/build_truck.py） | 卡車改裝王 | 原創 |

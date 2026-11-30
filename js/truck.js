@@ -3,6 +3,10 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeCanvas, rng, shade, luminance, FONT, makeNoise } from './util.js';
+import { MODELS } from './modelLoader.js';
+import { setTruckDirt, withAO } from './truckMaterials.js';
+import { paintAtlas } from './truckCustomization.js';
+import { applyRealTruck, buildRealTrailer, realKey } from './truckParts.js';
 import { treadTex, rimTex, plateTex, woodTex, gravelTex, drawGrime, stripeTex } from './textures.js';
 
 export const WHEEL_R = 0.53;
@@ -31,7 +35,7 @@ function mats() {
     hoseY: new THREE.MeshStandardMaterial({ color: 0xd6a60e, roughness: 0.6 }),
     head: new THREE.MeshStandardMaterial({ color: 0xdfe8ef, emissive: 0xfff6e0, emissiveIntensity: 0.15, roughness: 0.1, metalness: 0.3 }),
     drl: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe8f2ff, emissiveIntensity: 2.2 }),
-    tail: new THREE.MeshStandardMaterial({ color: 0x5a0000, emissive: 0xff1010, emissiveIntensity: 0.1, roughness: 0.2 }),
+    tail: new THREE.MeshStandardMaterial({ color: 0x5a0000, emissive: 0xff0004, emissiveIntensity: 0.1, roughness: 0.2 }),
     indL: new THREE.MeshStandardMaterial({ color: 0x6a3a00, emissive: 0xff9000, emissiveIntensity: 0.05, roughness: 0.2 }),
     indR: new THREE.MeshStandardMaterial({ color: 0x6a3a00, emissive: 0xff9000, emissiveIntensity: 0.05, roughness: 0.2 }),
     marker: new THREE.MeshStandardMaterial({ color: 0x7a4a00, emissive: 0xffa020, emissiveIntensity: 0.3 }),
@@ -61,21 +65,6 @@ export function loadTruckGLB(url = 'models/truck/truck.glb') {
     .catch(() => false);
 }
 export function setTruckGLB(on) { glbOn = !!on; }
-// ---------- v45：寫實卡車模型（vinish.dev，CC BY 4.0，見 ASSET_CREDITS.md） ----------
-// 模型座標：車頭朝 +Z、+X＝左邊（左駕）、輪子半徑 0.52。rearZ＝後軸中心，對齊遊戲的物理原點（後軸）
-const REAL_SPEC = {
-  euro: { url: 'public/assets/trucks/tractor-unit.glb', rearZ: -2.65, frontAxle: 0.95, paint: 'Paint_Blue', eye: [0.66, 2.44, 0.93], mirror: [1.45, 2.45, 2.3], front: 2.54, roof: 3.69, cabBack: -0.27, head: [0.95, 0.74, 2.31], tail: [0.95, 0.82, -3.45], wiperY: 1.88, wiperZ: 2.36, cornerX: 1.2 },
-  us: { url: 'public/assets/trucks/long-nose-truck.glb', rearZ: -2.41, frontAxle: 2.75, paint: 'Paint_Maroon', eye: [0.52, 2.38, 0.48], mirror: [1.25, 2.08, 1.65], front: 3.78, roof: 3.65, cabBack: -1.02, head: [0.95, 1.05, 3.6], tail: [0.95, 0.84, -3.98], wiperY: 1.86, wiperZ: 1.72, cornerX: 1.12 },
-};
-const REAL = {};
-let realTried = false;
-export function loadRealTrucks() {
-  realTried = true;
-  return import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => Promise.all(Object.entries(REAL_SPEC).map(([k, sp]) =>
-    new GLTFLoader().loadAsync(sp.url).then((g) => { REAL[k] = g.scene; }).catch((e) => { console.error('寫實卡車模型載入失敗：', sp.url, e); })
-  ))).then(() => Object.keys(REAL).length > 0);
-}
-export function realTruckReady(style) { return !!REAL[style === 'us' ? 'us' : 'euro']; }
 export function truckGLBReady() { return !!GLB; }
 const GLB_SKIP = /^(windshield|sidewin|sleeperwin|headlight|indicator|rail|fifthwheel|axle|faxle|rear_fender|mudflap|airtank)$/;
 const GLB_KIT = { kit_bumper_chromeb: (c) => c.bumper === 'chromeb', kit_bumper_bull: (c) => c.bumper === 'bull', kit_spoiler: (c) => c.spoiler === 'on', kit_lightbar: (c) => c.lightbar === 'on', kit_visor: (c) => c.visor === 'on', kit_stacks: (c) => c.stacks === 'on', kit_skirts: (c) => c.skirts === 'on' };
@@ -113,7 +102,7 @@ function addGLB(cfg, targets, matFor) {
 export function setTruckLights(s) {
   const m = mats();
   m.head.emissiveIntensity = s.head ? 6 : 0.15;
-  m.tail.emissiveIntensity = (s.head ? 1.2 : 0.1) + (s.brake ? 4 : 0);
+  m.tail.emissiveIntensity = (s.head ? 0.55 : 0.1) + (s.brake ? 1.5 : 0);
   m.indL.emissiveIntensity = s.indL ? 5 : 0.05;
   m.indR.emissiveIntensity = s.indR ? 5 : 0.05;
   m.reverse.emissiveIntensity = s.reverse ? 4 : 0;
@@ -333,6 +322,7 @@ function beamTexture(kind) {
 export function buildRig(cfg, dirt = 0) {
   const m = mats(), W = wheelGeos();
   const own = [], surfaces = [];
+  setTruckDirt(dirt);
   const geos = [];
   const box = (x, y, z) => { const g = new THREE.BoxGeometry(x, y, z); geos.push(g); return g; };
   const rbox = (x, y, z, r = 0.08, s = 3) => { const g = new RoundedBoxGeometry(x, y, z, s, Math.min(r, x / 2 - 0.001, y / 2 - 0.001, z / 2 - 0.001)); geos.push(g); return g; };
@@ -341,24 +331,28 @@ export function buildRig(cfg, dirt = 0) {
     const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.rotation.set(rx, ry, rz);
     o.castShadow = true; o.receiveShadow = true; parent.add(o); return o;
   };
-  const surface = (w, h, painter) => {
+  const surface = (w, h, painter, grime = true) => {
     const canvas = makeCanvas(w, h), ctx = canvas.getContext('2d');
     const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-    const s = { tex, redraw(d) { ctx.clearRect(0, 0, w, h); painter(ctx, w, h, () => s.redraw(d)); drawGrime(ctx, w, h, d, w + h); tex.needsUpdate = true; } };
+    const s = { tex, redraw(d) { ctx.clearRect(0, 0, w, h); painter(ctx, w, h, () => s.redraw(d)); if (grime) drawGrime(ctx, w, h, d, w + h); tex.needsUpdate = true; } };
     s.redraw(dirt); own.push(tex); surfaces.push(s); return s;
   };
 
   const US = cfg.cabStyle === 'us';
   const cham = cfg.paint === 'chameleon';
-  // 歐式車頭、沒有彩繪圖案／自訂貼圖時用 GLB 模型（圖案要貼在程式畫的車殼上才對得準）
-  // v45：寫實模型優先（沒有彩繪圖案、自訂貼圖時）；載不到才用 Blender 模型／程式模型
-  const realKey = US ? 'us' : 'euro', RS = glbOn && REAL[realKey] && (cfg.pattern || 'none') === 'none' && !cfg.cabDecalData ? REAL_SPEC[realKey] : null;
-  const G = !RS && !!GLB && glbOn && !US && (cfg.pattern || 'none') === 'none' && !cfg.cabDecalData;
+  // v46：寫實模型（彩繪、自訂貼圖也都畫在寫實模型上，不會再退回方塊車）；只有玩家在設定選「簡單模型」才用程式畫的
+  const RS = glbOn && MODELS[realKey(cfg)] && MODELS.kits && MODELS.euro ? realKey(cfg) : null;
+  const realTrailer = !!RS && !!MODELS.trailer;
+  const G = false;
   const base = cham ? '#ffffff' : cfg.cabColor;
   const cabS = surface(512, 512, (ctx, w, h, redraw) => { fillPaint(ctx, w, h, base, cfg.cabColor2, cfg.cabGradient); drawPattern(ctx, w, h, cfg.pattern, cfg.patternColor); drawArtwork(ctx,w,h,cfg,'cab',redraw); });
   const plainS = surface(64, 64, (ctx, w, h) => { fillPaint(ctx, w, h, base, cfg.cabColor2, cfg.cabGradient); });
-  const paint = makePaintMat(cfg.paint, cabS.tex), paintPlain = makePaintMat(cfg.paint, plainS.tex);
+  let paint = makePaintMat(cfg.paint, cabS.tex); const paintPlain = makePaintMat(cfg.paint, plainS.tex);
   own.push(paint, paintPlain);
+  if (RS) { // 寫實車頭的烤漆畫布（髒污改由材質即時計算，不畫在畫布上）
+    const atlas = surface(2048, 1024, (ctx, w, h, redraw) => paintAtlas(ctx, w, h, { fill: (c, a, b) => fillPaint(c, a, b, base, cfg.cabColor2, cfg.cabGradient), pattern: (c, a, b) => drawPattern(c, a, b, cfg.pattern, cfg.patternColor), artwork: (c, a, b) => drawArtwork(c, a, b, cfg, 'cab', redraw) }), false);
+    paint = makePaintMat(cfg.paint, atlas.tex); own.push(paint);
+  }
 
   // 輪框材質
   let rimMat = m.rimStd;
@@ -676,7 +670,7 @@ export function buildRig(cfg, dirt = 0) {
   for (const sx of [1, -1]) {
     const len = 26, cg = new THREE.ConeGeometry(3.2, len, 20, 1, true); geos.push(cg);
     cg.translate(0, -len / 2, 0); // 尖端在燈上
-    const cone = new THREE.Mesh(cg, beamMat(0.1, coneTex)); cone.userData.base = 0.1;
+    const cone = new THREE.Mesh(cg, beamMat(0.045, coneTex)); cone.userData.base = 0.045;
     cone.position.set(sx * 0.9, hy, hz + 0.05);
     cone.rotation.x = -Math.PI / 2 + Math.atan2(hy - 0.1, len * 0.95); // 往前、慢慢往下碰到地面
     cone.renderOrder = 3; cone.visible = false; cone.castShadow = false; cone.userData.keep = true; C.add(cone); beams.push(cone);
@@ -712,60 +706,11 @@ export function buildRig(cfg, dirt = 0) {
   // ================= v45：換成寫實卡車模型 =================
   let wheelbase = 3.8, frontZ = US ? 6.6 : 5.7, mirrorLocal = US ? [new THREE.Vector3(1.5, 3.4, 3.2), new THREE.Vector3(-1.5, 3.4, 3.2)] : [new THREE.Vector3(1.45, 3.3, 5.1), new THREE.Vector3(-1.45, 3.3, 5.1)];
   if (RS) {
-    const off = -RS.rearZ, zz = (z) => z + off;
-    // 拿掉程式畫的車頭、車殼、內裝、輪子（保留車燈光、光錐、底盤燈）
+    // 拿掉程式畫的車頭、內裝、輪子（保留車燈光、光錐、底盤燈），換上寫實模型
     for (const ch of [...tractor.children]) if (ch !== cab && !ch.userData.keep) tractor.remove(ch);
     for (const ch of [...C.children]) if (!ch.userData.keep) C.remove(ch);
-    front.length = 0; spins.length = 0; windshield.length = 0; wipers.length = 0;
-    const src = REAL[realKey].clone(true);
-    const offC = new THREE.Group(); offC.position.z = off; C.add(offC);
-    const offT = new THREE.Group(); offT.position.z = off; tractor.add(offT);
-    const rimFor = cfg.rims === 'std' ? null : rimMat;
-    screenMats.cluster = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }); own.push(screenMats.cluster);
-    screenMats.nav = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }); own.push(screenMats.nav);
-    const swap = (mt) => {
-      const n = mt.name;
-      if (n === RS.paint || n === 'Stripe_Gold' && false) return paintPlain;
-      if (n === 'Lens' || n === 'Projector') return m.head;
-      if (n === 'LED') return m.drl;
-      if (n === 'Lamp_Red') return m.tail;
-      if (n === 'Lamp_Amber') return m.marker;
-      if (n === 'Screens') return screenMats.cluster;
-      if (n === 'Glass') return m.glass;
-      if ((n === 'Rim' || n === 'Rim_Alu') && rimFor) return rimFor;
-      if (n === 'Alu' && cfg.tanks === 'chrome') return m.chrome;
-      return mt;
-    };
-    const nodes = [...src.children];
-    for (const nd of nodes) {
-      nd.traverse((o) => { if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = true; o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material); });
-      if (nd.name.startsWith('Wheel_')) {
-        nd.rotation.order = 'YXZ'; offT.add(nd); spins.push(nd);
-        if (nd.name.startsWith('Wheel_1')) front.push(nd);
-      } else if (nd.name === 'Steering_Wheel') { offC.add(nd); steeringWheel = nd; }
-      else offC.add(nd);
-    }
-    // 雨刷（會動的；不開雨刷時藏起來，看到的是模型原本的雨刷）
-    for (const px of [0.55, -0.32]) { const pw = new THREE.Group(); pw.position.set(px, RS.wiperY, zz(RS.wiperZ) + 0.04); C.add(pw); const arm = part(pw, box(0.78, 0.03, 0.03), m.black, -0.39, 0, 0); arm.castShadow = false; pw.visible = false; pw.userData.realWiper = true; wipers.push(pw); }
-    // 方向燈（模型的琥珀燈不分左右，另外放會閃的方向燈）
-    const il = box(0.14, 0.09, 0.03);
-    for (const sx of [1, -1]) {
-      part(tractor, il, sx > 0 ? m.indL : m.indR, sx * RS.cornerX, RS.head[1] + 0.02, zz(RS.head[2]) - 0.08).castShadow = false;
-      part(tractor, il, sx > 0 ? m.indL : m.indR, sx * (RS.tail[0] - 0.22), RS.tail[1], zz(RS.tail[2]) - 0.02).castShadow = false;
-      part(tractor, box(0.1, 0.09, 0.03), m.reverse, sx * (RS.tail[0] - 0.38), RS.tail[1], zz(RS.tail[2]) - 0.02).castShadow = false;
-    }
-    // 大燈光：移到模型的大燈位置
-    spots.forEach((sp, i) => { const sx = i ? -1 : 1; sp.position.set(sx * RS.head[0], RS.head[1], zz(RS.head[2]) + 0.1); sp.target.position.set(sx * 1.5, 0, zz(RS.head[2]) + 30); });
-    beams.forEach((b, i) => { if (i < 2) b.position.set((i ? -1 : 1) * RS.head[0], RS.head[1], zz(RS.head[2]) + 0.12); else b.position.z = zz(RS.head[2]) + 13; });
-    // 改裝零件（照模型的車頂、車頭位置）
-    const roofY = RS.roof + (cfg.chassis === 'lift' ? 0 : 0), fz = zz(RS.front);
-    if (cfg.lightbar === 'on') { part(C, rbox(2.0, 0.16, 0.22, 0.05), m.black, 0, roofY + 0.1, fz - (US ? 2.4 : 0.55)); for (let i = 0; i < 6; i++) part(C, box(0.26, 0.11, 0.03), m.bar, -0.8 + i * 0.32, roofY + 0.1, fz - (US ? 2.4 : 0.55) + 0.12); }
-    if (cfg.stacks === 'on') for (const sx of [1, -1]) { part(C, cyl(0.11, 0.11, 3.1, 16), m.chrome, sx * 1.12, 2.35, zz(RS.cabBack) - 0.2); part(C, cyl(0.14, 0.11, 0.3, 16), m.chrome, sx * 1.12, 4.0, zz(RS.cabBack) - 0.2, 0.25); }
-    if (cfg.bumper === 'bull') { for (const x of [-0.9, -0.3, 0.3, 0.9]) part(tractor, cyl(0.05, 0.05, 1.1, 10), m.chrome, x, 1.05, fz + 0.18); for (const y of [0.65, 1.5]) part(tractor, cyl(0.05, 0.05, 2.1, 10), m.chrome, 0, y, fz + 0.18, 0, 0, Math.PI / 2); }
-    if (SIDE_COL) for (const sx of [1, -1]) for (let i = 0; i < 4; i++) part(tractor, box(0.03, 0.05, 0.12), m.side, sx * 1.27, 0.95, zz(RS.cabBack) + 0.4 + i * 0.5).castShadow = false;
-    camLocal = new THREE.Vector3(RS.eye[0], RS.eye[1], zz(RS.eye[2]));
-    mirrorLocal = [new THREE.Vector3(RS.mirror[0], RS.mirror[1], zz(RS.mirror[2])), new THREE.Vector3(-RS.mirror[0], RS.mirror[1], zz(RS.mirror[2]))];
-    frontZ = fz + 0.1; wheelbase = RS.frontAxle - RS.rearZ;
+    front.length = spins.length = windshield.length = wipers.length = 0;
+    ({ camLocal, mirrorLocal, frontZ, wheelbase, rimMat } = applyRealTruck({ cfg, m, base, paintMat: paint, kitPaint: paintPlain, own, geos, tractor, C, front, spins, windshield, wipers, spots, beams, screenMats, setWheel: (w) => { steeringWheel = w; } }));
   }
 
   // ================= 拖車 =================
@@ -775,6 +720,18 @@ export function buildRig(cfg, dirt = 0) {
   const tType = cfg.trailerType || 'box';
   const tSpins = [];
   const tWheel = (x, z) => { const g = wheel(trailer, x, z, { wide: true }); tSpins.push(spins.pop()); return g; };
+  let load = null;
+  if (realTrailer) {
+    const tp = (ctx, w, h, redraw, withName) => { fillPaint(ctx, w, h, cfg.trailerColor, cfg.trailerColor2, cfg.trailerGradient); drawPattern(ctx, w, h, cfg.trailerPattern, cfg.trailerPatColor); if (withName) { drawName(ctx, w, h, cfg.name, cfg.trailerColor); drawArtwork(ctx, w, h, cfg, 'trailer', redraw); } };
+    const sideS = surface(2048, 410, (ctx, w, h, redraw) => tp(ctx, w, h, redraw, true), false), flatS = surface(64, 64, (ctx, w, h) => { fillPaint(ctx, w, h, cfg.trailerColor, cfg.trailerColor2, 'off'); }, false);
+    sideS.tex.flipY = false; // GLB 的 UV 上下跟畫布相反
+    const tm = (tex) => { const mm = withAO(new THREE.MeshPhysicalMaterial({ map: tex, metalness: 0.25, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35 }), 1); own.push(mm); return mm; };
+    load = buildRealTrailer({ cfg, m, base, type: tType, sideMat: tm(sideS.tex), plainMat: tm(flatS.tex), own, geos, trailer, T, tSpins });
+    if (tType === 'flat') { // 平板車的名字在前擋板（朝後）
+      const ns = surface(512, 256, (ctx, w, h) => tp(ctx, w, h, () => {}, true), false), g = new THREE.PlaneGeometry(2.3, 1.15); geos.push(g);
+      const nm = new THREE.MeshStandardMaterial({ map: ns.tex, roughness: 0.5 }); own.push(nm); part(T, g, nm, 0, 2.2, 0.79, 0, Math.PI, 0);
+    }
+  } else {
   // 大樑、支撐腳、車軸
   for (const sx of [1, -1]) part(trailer, box(0.12, 0.4, 12.6), m.chassis, sx * 0.5, 1.15, -6.3);
   for (const sx of [1, -1]) {
@@ -810,7 +767,6 @@ export function buildRig(cfg, dirt = 0) {
     if (withName) drawName(ctx, w, h, cfg.name, tBase);
   };
   const tMat = (s, extra = {}) => { const mm = new THREE.MeshStandardMaterial({ map: s.tex, roughness: 0.45, metalness: 0.15, ...extra }); own.push(mm); return mm; };
-  let load = null;
   if (tType === 'box') {
     const sideS = surface(1024, 226, (c, w, h, redraw) => { tPaint(c, w, h, true); drawArtwork(c,w,h,cfg,'trailer',redraw); c.fillStyle = 'rgba(0,0,0,.08)'; for (let x = 0; x < w; x += 48) c.fillRect(x, 0, 2, h); });
     const endS = surface(256, 256, (c, w, h) => tPaint(c, w, h, false));
@@ -869,14 +825,15 @@ export function buildRig(cfg, dirt = 0) {
     }
     for (let i = 0; i < 9; i++) part(load, cyl(0.12, 0.12, 4.0, 10), m.steel, -0.8 + (i % 5) * 0.4, 1.78 + Math.floor(i / 5) * 0.24, -11.0, Math.PI / 2);
   }
+  } // 程式畫的拖車到這裡
   if (load) load.visible = false;
 
   return {
     tractor, cab, trailer, trailerBody: tBody, front, spins, trailerSpins: tSpins, wipers, steeringWheel, spots, windshield,
-    beams, camLocal, cabInner: C, frontZ, screenMats, mirrorLocal, wheelbase, realModel: !!RS, paint, paintPlain, rimMat: cfg.rims === 'color' ? rimMat : null,
+    beams, camLocal, cabInner: C, frontZ, screenMats, mirrorLocal, wheelbase, realModel: !!RS, realTrailer, paint, paintPlain, rimMat: cfg.rims === 'color' ? rimMat : null,
     chameleon: cham, glowMat, glowLight, rainbowGlow: cfg.glow === 'rainbow',
     setLoaded(v) { if (load) load.visible = v; },
-    redrawDirt(d) { surfaces.forEach((s) => s.redraw(d)); },
+    redrawDirt(d) { setTruckDirt(d); if (!RS) surfaces.forEach((s) => s.redraw(d)); },
     dispose() {
       tractor.removeFromParent(); trailer.removeFromParent();
       geos.forEach((g) => { if (!SHARED.has(g)) g.dispose(); });

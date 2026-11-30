@@ -4,7 +4,8 @@ import {
   buildWorld, boxes, DEPOTS, GAS, GARAGE_BLD, SPAWN, SHOWROOM, WORLD, surfaceAt,
   setWet, setSnow, setNight, lampPositions, updateTrafficLights, updateWorldAnim, setShowroomLights, ROADS, hasLight, lightState,
 } from './js/world.js';
-import { buildRig, setTruckLights, loadTruckGLB, setTruckGLB, loadRealTrucks } from './js/truck.js';
+import { buildRig, setTruckLights, setTruckGLB } from './js/truck.js';
+import { loadTruckModels, status as MODEL_STATUS, failedModels, allModelsOk } from './js/modelLoader.js';
 import { createEnv } from './js/env.js';
 import { createRenderer, setupShadows, createPost, updatePost } from './js/graphics.js';
 import { createTraffic } from './js/traffic.js';
@@ -13,7 +14,7 @@ import { drawCluster, drawMinimap, computeRoute, drawWorldMap, mapBounds } from 
 import { clamp, wrapAngle } from './js/util.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v45';
+const VERSION = 'v46';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 if (IS_TOUCH) document.body.classList.add('touch');
@@ -329,7 +330,7 @@ function rebuildRig(cfg) {
   // v39：駕駛室車內燈（O）
   const dome = new THREE.PointLight(0xffe2b0, 0, 3.4, 1.4); dome.position.copy(rig.camLocal).add(new THREE.Vector3(-0.55, 0.6, -0.2)); rig.cabInner.add(dome); rig.dome = dome;
   // v45：駕駛座視角的車內補光（白天從車窗進來的光；駕駛室裡面太暗時看不清儀表板）
-  const fill = new THREE.PointLight(0xe4ecff, 0, 3.2, 1.2); fill.position.copy(rig.camLocal).add(new THREE.Vector3(-0.4, 0.35, 0.5)); rig.cabInner.add(fill); rig.fill = fill;
+  const fill = new THREE.PointLight(0xe4ecff, 0, 4, 1.0); fill.position.copy(rig.camLocal).add(new THREE.Vector3(-0.45, 0.22, -0.1)); rig.cabInner.add(fill); rig.fill = fill;
   rig.setLoaded(!!(S.mission && S.mission.stage === 'deliver'));
   S.dirtDrawn = save.dirt;
   placeRig();
@@ -351,7 +352,7 @@ function placeRig() {
   rig.trailerBody.rotation.set(0, 0, S.roll * 0.3 + S.troll);
   // v36：還沒連接的拖車停在裝貨點（沒有就不顯示）
   const loose = S.mode === 'drive' && !S.coupled; // 主選單、改裝廠：顯示接好的樣子
-  rig.trailer.visible = !loose || !!S.parked;
+  rig.trailer.visible = (!loose || !!S.parked) && !S.hideRig; rig.tractor.visible = !S.hideRig;
   if (loose && S.parked) { const P = S.parked; rig.trailer.position.set(P.x, P.y ?? 0, P.z); rig.trailer.rotation.set(0, P.h, 0); rig.trailerBody.rotation.set(0, 0, 0); }
 }
 
@@ -1599,7 +1600,7 @@ function updateCamera(dt) {
     const q = new THREE.Quaternion(); rig.cab.getWorldQuaternion(q);
     const yaw = S.camYawT > 0 ? S.camYaw : 0;
     if (S.camYawT <= 0 && !S.gDrag) S.camPitch *= Math.max(0, 1 - dt * 2); // 放開滑鼠後慢慢回正
-    look.set(Math.sin(yaw) * 10, (rig.realModel ? -1.25 : -0.45) + Math.tan(S.camPitch) * 10, Math.cos(yaw) * 10).applyQuaternion(q).add(want); // 寫實駕駛室：視線往下一點看得到儀表板
+    look.set(Math.sin(yaw) * 10, (rig.realModel ? -2.3 : -0.45) + Math.tan(S.camPitch) * 10, Math.cos(yaw) * 10).applyQuaternion(q).add(want); // 寫實駕駛室：視線往下一點看得到儀表板
     if (S.shake > 0 && save.settings.shake !== false) want.add(tmpV.set((Math.random() - 0.5) * S.shake * 0.25, (Math.random() - 0.5) * S.shake * 0.25, 0));
     camPos.copy(want); camLook.copy(look);
     camera.position.copy(want); camera.lookAt(look); return;
@@ -1850,16 +1851,16 @@ function frame(dt) {
   if (S.wipers) S.wiperT += dt * (env.state.weather === 'storm' || env.state.weather === 'heavy' ? 3.6 : 2.6); // 大雨刷快一點
   if (S.wipers && S.mode === 'drive') { const ph = Math.floor(S.wiperT / Math.PI); if (ph !== S.wiperPh) { S.wiperPh = ph; Snd.wiper(S.cam === 2); } } // v37：雨刷刷過去的聲音
   if (env.state.thunder) { env.state.thunder = false; if (S.mode !== 'title') Snd.thunder(env.state.thunderDist || 0.5); }
-  const wa = S.wipers ? (1 - Math.cos(S.wiperT)) * 0.85 : Math.max(0, rig.wipers[0].rotation.z * -1 - dt * 3) ;
-  rig.wipers.forEach((w) => { w.rotation.z = -wa; if (w.userData.realWiper) w.visible = wa > 0.02; }); // 寫實模型：雨刷在動才顯示會動的那支
+  const wa = S.wipers ? (1 - Math.cos(S.wiperT)) * 0.85 : Math.max(0, Math.abs(rig.wipers[0] ? rig.wipers[0].rotation.z : 0) - dt * 3) ;
+  rig.wipers.forEach((w) => { w.rotation.z = -wa; if (w.userData.sign) w.rotation.z = wa * -w.userData.sign; }); // 寫實模型的雨刷：左右各自的方向
   // 方向燈閃爍
   if (S.ind) { S.blinkT += dt; const b = (S.blinkT % 0.8) < 0.4; if (b !== S.blink) { S.blink = b; Snd.tick(b); } } else S.blink = false;
   const braking = S.mode === 'drive' && ((input.down && S.gear > 0) || (input.up && S.gear < 0) || Math.abs(S.v) < 0.05);
   setTruckLights({ head: S.lights, brake: braking, indL: S.blink && (S.ind === 'L' || S.ind === 'H'), indR: S.blink && (S.ind === 'R' || S.ind === 'H'), reverse: S.gear < 0 });
   const lightsOn = S.lights && !inGarage();
   rig.spots.forEach((s) => { s.intensity = lightsOn ? (S.highBeam ? 1500 : 900) : 0; s.distance = S.highBeam ? 160 : 90; s.angle = S.highBeam ? 0.42 : 0.5; });
-  if (rig.dome) rig.dome.intensity = S.dome && !inGarage() ? 2.4 : 0;
-  if (rig.fill) rig.fill.intensity = S.mode === 'drive' && S.cam === 2 ? 1.1 * (1 - env.state.night) + 0.15 : 0;
+  if (rig.dome) rig.dome.intensity = S.dome && !inGarage() ? (rig.realModel ? 9 : 2.4) : 0;
+  if (rig.fill) rig.fill.intensity = S.mode === 'drive' && S.cam === 2 ? (9 * (1 - env.state.night) + 1.2) * (env.state.wet ? 0.6 : 1) : 0;
   if (S.mode === 'drive' && Math.abs(S.v) > 20) S.shake = Math.max(S.shake, (Math.abs(S.v) - 20) * 0.004); // v39：高速時鏡頭輕微震動
   // v32：大燈光錐＋照在路面上的光斑（越暗越明顯；下雨霧天光錐更清楚）
   const beamK = lightsOn && S.mode === 'drive' ? clamp(env.state.night * 1.1 + (env.state.weather === 'fog' || rainyW(env.state.weather) ? 0.25 : 0), 0, 1) : 0;
@@ -1953,7 +1954,7 @@ function perfTick(realDt) {
 function applyPR() { renderer.setPixelRatio(pr); if (post) post.composer.setPixelRatio(Math.min(pr, GQ.postPR)); resize(); }
 // ---- v45：畫質測試場景：同一台卡車在 6 種情境下拍照、量效能 ----
 async function runQualityTest() {
-  if (S.mode !== 'drive') { if (S.mode === 'title') startDriving(); else { toast('先回到開車畫面再測', 1500); return; } }
+  if (S.mode !== 'drive') { if (S.mode === 'title') { if (startDriving() === false) return; } else { toast('先回到開車畫面再測', 1500); return; } }
   closeMenu(); toast('📸 畫質測試中，約 20 秒，請不要操作…', 3000);
   const keep = { time: save.settings.time, weather: save.settings.weather, cam: S.cam, x: S.x, z: S.z, y: S.y, h: S.heading, th: S.trailerHeading, lights: S.lights, lm: S.lightsManual };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -2068,6 +2069,7 @@ function renderMenu() {
   } else if (menuTab === 'settings') {
     h += `<div class="set-row"><span>音量</span><input type="range" min="0" max="100" value="${Math.round((save.settings.volume ?? 1) * 100)}" data-vol></div>
       <div class="set-row"><span>畫質（換了會重新載入）</span><div class="opts">${opt('quality', 'ultra', 'ULTRA 極致')}${opt('quality', 'high', 'HIGH 高')}${opt('quality', 'mid', 'MEDIUM 中')}${opt('quality', 'low', 'LOW 低')}</div></div>
+      ${modelStatusHtml()}
       <div class="set-row"><span>卡車模型</span><div class="opts">${opt('glb', true, '寫實模型')}${opt('glb', false, '簡單模型')}</div></div>
       <div class="set-row"><span>光影後製（高、中畫質才有）</span><div class="opts">${opt('post', true, '開')}${opt('post', false, '關（比較順）')}</div></div>
       <div class="set-row"><span>配樂（sounds 資料夾有放音樂才會播）</span><div class="opts">${opt('music', true, '開')}${opt('music', false, '關')}</div></div>
@@ -2166,23 +2168,37 @@ if ($('#bMenu')) $('#bMenu').onclick = () => openMenu('ach');
 
 // ================= 開始 =================
 window.__truck = { S, get save() { return save; }, hit: () => hitTest(S.x, S.z, S.heading, S.trailerHeading), boxes, input,
-  step(n = 60) { for (let i = 0; i < n; i++) frame(1 / 60); }, get post() { return post; }, get rig() { return rig; }, setDay(t) { dayT = t; dayKey = ''; dayMixT = 0; }, applyEnv, openGarage, closeGarage, traffic, dispatchUnit };
+  step(n = 60) { for (let i = 0; i < n; i++) frame(1 / 60); }, get post() { return post; }, get rig() { return rig; }, rebuild: (c) => rebuildRig(c || save.truck), models: MODEL_STATUS, bootModels, renderer, scene, camera, setDay(t) { dayT = t; dayKey = ''; dayMixT = 0; }, applyEnv, openGarage, closeGarage, traffic, dispatchUnit };
 newMission();
 setTruckGLB(save.settings.glb !== false);
 rebuildRig(save.truck);
-// v32：Blender 做的 GLB 車頭背景載入，載好換上（載不到就維持程式畫的）
-if (save.settings.glb !== false) {
-  // v45：寫實卡車模型（tractor-unit／long-nose，CC BY 4.0）＋Blender 模型，背景載入，載好換上；低畫質只用 Blender 模型（比較輕）
-  Promise.all([loadTruckGLB(), LOWQ ? Promise.resolve(false) : loadRealTrucks()]).then(([a, b]) => {
-    if (a || b) rebuildRig(inGarage() ? draft : save.truck);
-    if (!b && !LOWQ) toast('寫實卡車模型載入失敗，先用簡單模型（請檢查網路）', 3000);
-  });
+// v46：寫實模型先載好才能開始（不會先看到方塊車）；載不到就明確顯示哪個檔、什麼原因，由玩家決定重試或用簡單模型
+let modelsReady = save.settings.glb === false;
+const hideRig = (h) => { S.hideRig = h; placeRig(); };
+async function bootModels() {
+  modelsReady = false; $('#modelError').classList.add('hidden'); $('#startBtn').disabled = true;
+  const ok = await loadTruckModels({ lite: LOWQ, onProgress: (k) => { $('#loadMsg').textContent = `載入寫實卡車模型 ${Math.round(k * 100)}%`; } });
+  if (ok) { modelsReady = true; S.hideRig = false; rebuildRig(inGarage() ? draft : save.truck); $('#loadMsg').textContent = ''; $('#startBtn').disabled = false; if (window.__autoStart) { window.__autoStart = false; startDriving(true); } return true; }
+  const f = failedModels(); $('#loadMsg').textContent = '';
+  $('#modelError').innerHTML = `<h3>❌ 寫實卡車模型載入失敗</h3><p>下面的檔案沒有載到，所以現在<b>不是</b>寫實模型：</p><ul>${f.map((x) => `<li><b>${escapeHtml(x.name)}</b><small>${escapeHtml(x.error)}</small></li>`).join('')}</ul><div class="opts"><button class="opt sel" data-me="retry">🔄 重新載入</button><button class="opt" data-me="simple">先用簡單模型玩</button></div>`;
+  $('#modelError').classList.remove('hidden'); return false;
 }
+$('#modelError').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-me]'); if (!b) return;
+  if (b.dataset.me === 'retry') { bootModels(); return; }
+  modelsReady = true; S.hideRig = false; setTruckGLB(false); rebuildRig(save.truck); $('#modelError').classList.add('hidden'); $('#startBtn').disabled = false; $('#simpleBadge').classList.remove('hidden'); if (window.__autoStart) { window.__autoStart = false; startDriving(true); }
+});
+// 設定頁：每個模型的載入狀態
+function modelStatusHtml() {
+  const on = !!(rig && rig.realModel), tr = !!(rig && rig.realTrailer);
+  return `<div class="studio-note"><b>🚚 卡車模型狀態</b>　現在畫面上：車頭 <b class="${on ? 'pos' : 'neg'}">${on ? '寫實模型' : '簡單模型'}</b>、拖車 <b class="${tr ? 'pos' : 'neg'}">${tr ? '寫實模型' : '簡單模型'}</b></div><div class="mstat">${Object.values(MODEL_STATUS).map((x) => `<div><span>${x.state === 'ok' ? '✅' : x.state === 'fail' ? '❌' : '⏳'} ${x.name}</span><small>${x.state === 'ok' ? `${x.file}　${(x.bytes / 1048576).toFixed(2)} MB　${x.tris.toLocaleString()} 個三角形　${x.ms} 毫秒${x.tried.length ? '　⚠ 用備用檔：' + escapeHtml(x.tried.join('；')) : ''}` : x.state === 'fail' ? escapeHtml(x.error) : '還沒載入'}</small><small>${x.credit}</small></div>`).join('')}</div>`;
+}
+if (modelsReady) $('#simpleBadge').classList.remove('hidden'); else { hideRig(true); bootModels(); }
 applyEnv();
 resize();
 updateCoins();
 $('#ver').textContent = '卡車改裝王 X ' + VERSION;
-$('#startBtn').disabled = false; $('#loadMsg').textContent = '';
+if (modelsReady) { $('#startBtn').disabled = false; $('#loadMsg').textContent = ''; }
 function restoreRun() {
   const R = save.run; if (!R || S.restored) return false; S.restored = true;
   if (Math.abs(R.x) > 3000 || Math.abs(R.z) > 3000) return false;
@@ -2191,6 +2207,7 @@ function restoreRun() {
   placeRig(); return true;
 }
 function startDriving(tutorial = false) {
+  if (!modelsReady) { toast('卡車模型還在載入，請稍等', 1500); return false; }
   Snd.init(); Snd.setVolume(save.settings.volume ?? 1); Snd.setMusic(save.settings.music !== false);
   S.mode = 'drive'; camInit = false;
   const resumed = !tutorial && restoreRun();
@@ -2205,7 +2222,7 @@ $('#startBtn').onclick = () => startDriving();
 const hasProgress = save.deliveries > 0 || save.owned.length > 0 || (save.odo || 0) > 200;
 if (!hasProgress) $('#startBtn').innerHTML = '<b>▶ 發動引擎</b><small>第一次玩從這裡開始（有新手教學）</small>';
 function openJobs() { if (S.mission && S.mission.stage === 'deliver') { toast('貨還在車上，先送到再接新的單', 1800); return; } showJobBoard(); }
-function goGarageTab(tab) { startDriving(); S.gTab = tab; openGarage(); }
+function goGarageTab(tab) { if (startDriving() === false) return; S.gTab = tab; openGarage(); }
 document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => {
   const g = b.dataset.go; Snd.init(); Snd.click();
   if (g === 'new') {
@@ -2213,14 +2230,14 @@ document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click'
     if (hasProgress) { localStorage.removeItem(SAVE_KEY); sessionStorage.setItem('truckAutoStart', '1'); location.reload(); return; }
     startDriving(true); return;
   }
-  if (g === 'jobs') { startDriving(); openJobs(); }
+  if (g === 'jobs') { if (startDriving() !== false) openJobs(); }
   else if (g === 'garage') goGarageTab('fleet');
   else if (g === 'mods') goGarageTab('parts');
   else if (g === 'fleet') goGarageTab('company');
   else if (g === 'map') toggleMap(true);
   else if (g === 'settings' || g === 'save' || g === 'career' || g === 'drive') openMenu(g);
 }));
-if (sessionStorage.getItem('truckAutoStart')) { sessionStorage.removeItem('truckAutoStart'); setTimeout(() => startDriving(true), 300); }
+if (sessionStorage.getItem('truckAutoStart')) { sessionStorage.removeItem('truckAutoStart'); if (modelsReady) setTimeout(() => startDriving(true), 300); else window.__autoStart = true; }
 
 // ================= v33：世界地圖 =================
 const wmCv = $('#worldMap'), WMV = { cx: 0, cz: 0, scale: 0.6, follow: true, drag: null };

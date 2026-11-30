@@ -151,7 +151,7 @@ export function createEnv(renderer, scene) {
       if (bgOk) { scene.background = HDR_BG[key]; scene.backgroundIntensity = key === 'dusk' ? 0.9 : (rainy || snowy ? 0.55 : 0.8); sky.visible = false; }
       else if (scene.background && scene.background.isTexture) { scene.background = nightish ? fc.clone() : null; sky.visible = !nightish; }
     }
-    scene.environmentIntensity = P.envI * (rainy ? 0.7 : 1) * (HDR[state.hdrKey] ? (state.hdrKey === 'night' ? 1.4 : state.hdrKey === 'overcast' ? (rainy || foggy || snowy ? 0.7 : 0.9) : 1 - P.night * 0.6) : 1);
+    scene.environmentIntensity = P.envI * (rainy ? 0.7 : 1) * (HDR[state.hdrKey] ? (state.hdrKey === 'night' ? 4.5 : state.hdrKey === 'overcast' ? (rainy || foggy || snowy ? 0.7 : 0.9) : 1 - P.night * 0.6) : 1);
     state.hemiBase = hemi.intensity; state.envBase = scene.environmentIntensity;
     if (regen) { for (let i = 0; i < RAIN; i++) resetDrop(i, 0, 0, 0, true); for (let i = 0; i < SNOW; i++) resetFlake(i, 0, 0, 0, true); }
     return state;
