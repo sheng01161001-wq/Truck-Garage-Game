@@ -31,7 +31,7 @@ import { clamp, wrapAngle } from './js/util.js';
 import { structHeights, deckBlocked } from './js/elevated.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v68';
+const VERSION = 'v69';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -2008,11 +2008,12 @@ function updateHud(dt) {
 
 // ================= v68：一起玩（房號連線） =================
 let netSanitize = (c) => { const t = sanitizeTruck(c, false); for (const k of ITEM_KEYS) if (!itemOf(k, t[k])) t[k] = DEFAULT_TRUCK[k]; return t; };
-const netCfg = () => { const t = { ...save.truck }; delete t.cabDecalData; delete t.trailerDecalData; for (const k of Object.keys(t)) if (t[k] === DEFAULT_TRUCK[k]) delete t[k]; return t; }; // 只傳跟原廠不一樣的
+const netSlim = (src) => { const t = { ...src }; delete t.cabDecalData; delete t.trailerDecalData; for (const k of Object.keys(t)) if (t[k] === DEFAULT_TRUCK[k]) delete t[k]; return t; };
+const netCfg = () => netSlim(save.truck); // 只傳跟原廠不一樣的
 const r3 = (v) => Math.round(v * 1000) / 1000;
-const remotes = createRemotes(scene);
+const remotes = createRemotes(scene, LOWQ || IS_TOUCH);
 const net = createNet({
-  getNick: () => save.settings.nick || '', sanitize: netSanitize,
+  getNick: () => save.settings.nick || '', sanitize: netSanitize, slim: netSlim,
   getInfo: () => ({ c: netCfg(), t: curTrailer(), l: !!(S.mission && S.mission.stage === 'deliver') }),
   getState: () => {
     let f = 0; const on = (k, v) => { if (v) f |= FLAG[k]; };
@@ -2028,13 +2029,13 @@ const net = createNet({
     if (Number.isFinite(e.d) && e.d >= 0 && e.d < 1e7 && Math.abs(e.d - dayT) > 1.5) { dayT = e.d; dayMixT = 0; dayKey = ''; }
     if (!was || was.time !== e.time || was.weather !== e.weather) { S.lightsManual = false; applyEnv(); }
   },
-  onJoin: (p) => { remotes.add(p); if (net && net.N.status === 'on') { toast(`👋 ${p.n} 加入了`, 2000); Snd.coin(); } },
+  onJoin: (p) => { remotes.add(p); if (net && net.N.status === 'on' && (net.N.role === 'host' || performance.now() - netOnAt > 2500)) { toast(`👋 ${p.n} 加入了`, 2000); Snd.coin(); } },
   onLeave: (p) => { remotes.remove(p.id); if (net.N.status === 'on') toast(`${p.n} 離開了`, 1800); },
   onInfo: (p) => remotes.info(p),
   onEvent: (p, e, x) => { const r = remotes.list.get(p.id); if (e === 'horn') { if (S.mode === 'drive' && r && r.d < 160) Snd.horn(p.c.horn); } else { remotes.emote(p.id, EMOTES[x]); toast(`${p.n} ${EMOTES[x]}`, 1600); } },
-  onStatus: () => { netUiKey = ''; if (menuTab === 'net' && !$('#menuPanel').classList.contains('hidden') && !$('#menuPanel').contains(document.activeElement?.closest?.('input'))) renderMenu(); },
+  onStatus: (N) => { if (N.status !== 'on') netOnAt = 0; else if (!netOnAt) netOnAt = performance.now(); netUiKey = ''; if (menuTab === 'net' && !$('#menuPanel').classList.contains('hidden') && !$('#menuPanel').contains(document.activeElement?.closest?.('input'))) renderMenu(); },
 });
-let netUiKey = '', netOpen = false, netDraft = cleanCode(new URLSearchParams(location.search).get('room'));
+let netOnAt = 0, netUiKey = '', netOpen = false, netDraft = cleanCode(new URLSearchParams(location.search).get('room'));
 const netDots = () => [...remotes.list.values()].filter((r) => r.s && !r.away).map((r) => ({ x: r.s[0], z: r.s[2], color: r.p.color, n: r.p.n }));
 const inviteUrl = () => location.origin + location.pathname + '?room=' + net.N.code;
 const emoteBtns = () => EMOTES.map((e, i) => `<button data-net="emote" data-x="${i}">${e}</button>`).join('');
@@ -2050,9 +2051,9 @@ function netMenuHtml() {
       <div class="net-emo">${emoteBtns()}</div>
       ${S.mode === 'drive' ? '<button class="big-act" data-net="meet">📍 到改裝廠門口集合（沒接拖車時）</button>' : '<div class="studio-note">按「開始駕駛」就會在路上看到對方。</div>'}
       <button class="big-act red" data-net="leave">${N.role === 'host' ? '關閉房間（大家都會離開）' : '離開房間'}</button>
-      <div class="studio-note">大家的金幣、改裝、任務各存各的。時間和天氣跟房主一樣；路上的其他車子每個人看到的不一樣；玩家的車不會互撞。</div>`;
+      <div class="studio-note">大家的金幣、改裝、任務各存各的。時間和天氣跟房主一樣；路上的其他車子每個人看到的不一樣；玩家的車不會互撞；遠的卡車會用簡化的樣子，開近就變完整。</div>`;
   }
-  return `${err}<div class="studio-note">跟朋友一起開車，最多 ${MAX_PLAYERS} 人。一個人開房間，其他人輸入房號。請用暱稱，不要用真名。</div>
+  return `${err}<div class="studio-note">跟朋友一起開車，最多 ${MAX_PLAYERS} 人。一個人開房間，其他人輸入房號。請用暱稱，不要用真名。<br>人多時請用<b>電腦開房間</b>（房主負責轉送大家的位置，手機關螢幕大家會斷線）。</div>
     <div class="studio-color-row single"><label>我的暱稱 <input id="netNick" class="net-in" maxlength="8" autocomplete="off" value="${escapeHtml(save.settings.nick || '')}" placeholder="最多 8 個字"></label></div>
     <button class="big-act gold" data-net="host">🏠 開房間</button>
     <div class="studio-color-row" style="grid-template-columns:1.4fr 1fr"><label>房號 <input id="netCode" class="net-in" maxlength="${CODE_LEN}" autocomplete="off" autocapitalize="characters" value="${escapeHtml(netDraft)}" placeholder="${CODE_LEN} 碼"></label><button class="opt sel" data-net="join">加入</button></div>
@@ -2079,11 +2080,11 @@ let netHudT = 0;
 function netHud(dt) {
   netHudT -= dt; if (netHudT > 0 && netUiKey) return; netHudT = 0.5;
   const N = net.N, on = N.status === 'on' && S.mode === 'drive';
-  const rows = on ? [...remotes.list.values()].map((r) => [r.p.n, r.p.color, r.away ? '在改裝廠' : r.s ? (r.d > 999 ? (Math.hypot(r.s[0] - S.x, r.s[2] - S.z) / 1000).toFixed(1) + ' 公里' : Math.round(Math.hypot(r.s[0] - S.x, r.s[2] - S.z)) + ' 公尺') : '連線中']) : [];
+  const rows = on ? [...remotes.list.values()].sort((a, b) => (a.away - b.away) || (a.d - b.d)).map((r) => [r.p.n, r.p.color, !r.s ? '連線中' : r.away ? '在改裝廠' : r.s ? (r.d > 999 ? (Math.hypot(r.s[0] - S.x, r.s[2] - S.z) / 1000).toFixed(1) + ' 公里' : Math.round(Math.hypot(r.s[0] - S.x, r.s[2] - S.z)) + ' 公尺') : '連線中']) : [];
   const key = JSON.stringify([on, netOpen, N.status, N.error, rows]); if (key === netUiKey) return; netUiKey = key;
   $('#netChip').classList.toggle('hidden', !on); $('#netChip').textContent = `👥 ${N.players.size + 1}`;
   $('#netPanel').classList.toggle('hidden', !on || !netOpen);
-  if (on && netOpen) $('#netPanel').innerHTML = (rows.length ? rows.map(([n, c, t]) => `<div class="net-row"><i style="background:${c}"></i><b>${escapeHtml(n)}</b><small>${t}</small></div>`).join('') : `<div class="net-row"><small>還沒有人進來，房號 ${escapeHtml(N.code)}</small></div>`) + `<div class="net-emo">${emoteBtns()}</div><button class="opt" data-net="menu">房間設定</button>`;
+  if (on && netOpen) $('#netPanel').innerHTML = '<div class="net-list">' + (rows.length ? rows.map(([n, c, t]) => `<div class="net-row"><i style="background:${c}"></i><b>${escapeHtml(n)}</b><small>${t}</small></div>`).join('') : `<div class="net-row"><small>還沒有人進來，房號 ${escapeHtml(N.code)}</small></div>`) + `</div><div class="net-emo">${emoteBtns()}</div><button class="opt" data-net="menu">房間設定</button>`;
 }
 // ================= 主迴圈 =================
 function resize() {

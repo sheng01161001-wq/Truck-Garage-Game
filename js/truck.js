@@ -281,7 +281,7 @@ function makePaintMat(paint, tex, color2) {
 
 const GLOW_COLORS = { blue: 0x00b4ff, pink: 0xff4fd8, green: 0x2bff88, rainbow: 0xff0000 };
 
-function fillPaint(ctx, w, h, colorA, colorB, mode = 'off') {
+export function fillPaint(ctx, w, h, colorA, colorB, mode = 'off') {
   ctx.fillStyle = makeGrad(ctx, 0, 0, w, h, mode, [colorA || '#b71c1c', colorB || colorA || '#b71c1c']);
   ctx.fillRect(0, 0, w, h);
 }
