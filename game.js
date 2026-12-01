@@ -35,7 +35,7 @@ import { structHeights, deckBlocked } from './js/elevated.js';
 import { roadSpots } from './js/roadnet.js';
 import { groundAt, surfaceY, hwPen, hwAt, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v72';
+const VERSION = 'v73';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -236,7 +236,7 @@ function loadSave() {
   let s = null;
   try { s = renameDefaults(migrateSave(JSON.parse(localStorage.getItem(SAVE_KEY)))); } catch (e) { s = null; }
   const out = { coins: 500, owned: [], deliveries: 0, truck: { ...DEFAULT_TRUCK }, fleet: [], company: { name: 'XC物流', trucks: 1, engineLevel: 0, fuelLevel: 0, revenue: 0, expenses: 0, contracts: 0, wages: 0, maintenance: 0, fuelCost: 0, fleetLog: [], queuedCargo: null, fleetUnits: [] }, fuel: 1, damage: 0, dirt: 0.15,
-    settings: { time: 'day', weather: 'clear', quality: PHONE ? 'low' : 'high', traffic: 'normal', volume: 1, post: true, mirrors: true, fps: false, glb: true, gearbox: 'auto', steer: 'normal', shake: true, autoLights: true, air: false, ar: true, revAssist: true, wheel: 'wheel' }, odo: 0, loan: 0, loanT: 0, ledger: [], xp: 0, garages: [], ver: SAVE_VER, ach: [], flags: {} };
+    settings: { time: 'day', weather: 'clear', quality: PHONE ? 'low' : 'high', traffic: 'normal', volume: 1, post: true, mirrors: true, fps: false, glb: true, gearbox: 'auto', steer: 'normal', shake: true, autoLights: true, air: false, ar: true, revAssist: true, wheel: 'btn' }, odo: 0, loan: 0, loanT: 0, ledger: [], xp: 0, garages: [], ver: SAVE_VER, ach: [], flags: {} };
   if (s && typeof s === 'object') {
     if (Number.isFinite(s.coins) && s.coins >= 0) out.coins = Math.floor(s.coins);
     if (s.testBak && typeof s.testBak === 'object' && Number.isFinite(s.testBak.coins) && Array.isArray(s.testBak.owned) && s.testBak.truck && typeof s.testBak.truck === 'object') out.testBak = s.testBak; // v63 測試模式
@@ -282,7 +282,7 @@ function loadSave() {
       if (typeof s.settings.music === 'boolean') out.settings.music = s.settings.music;
       if (['auto', 'manual'].includes(s.settings.gearbox)) out.settings.gearbox = s.settings.gearbox;
       if (['low', 'normal', 'high'].includes(s.settings.steer)) out.settings.steer = s.settings.steer;
-      if (['wheel', 'joy'].includes(s.settings.wheel)) out.settings.wheel = s.settings.wheel;
+      if (['btn', 'slide'].includes(s.settings.wheel)) out.settings.wheel = s.settings.wheel;
       for (const k of ['shake', 'autoLights', 'air', 'fold', 'ar', 'revAssist']) if (typeof s.settings[k] === 'boolean') out.settings[k] = s.settings[k];
       if (['few', 'normal', 'many'].includes(s.settings.traffic)) out.settings.traffic = s.settings.traffic;
       if (typeof s.settings.nick === 'string') out.settings.nick = cleanNick(s.settings.nick);
@@ -757,35 +757,32 @@ document.querySelectorAll('.tc').forEach((b) => {
   b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('lostpointercapture', off);
   b.addEventListener('contextmenu', (e) => e.preventDefault());
 });
-// v72：圓形方向盤（可在設定換成圓形搖桿）
+// v73：方向換回 ◀ ▶ 左右按鈕（可在設定換成左右滑桿）
 const stickEl = $('#stick') || document.createElement('div'), stickKnob = stickEl.querySelector('i') || document.createElement('i'); // 網頁還是舊快取時不要當掉
 const unstickEl = $('#unstick') || document.createElement('button');
-let stickId = null, stickP = null, wheelDeg = 0; const WHEEL_MAX = 115;
-const joyMode = () => save.settings.wheel === 'joy';
-function stickShow() { stickKnob.style.transform = joyMode() ? '' : `rotate(${wheelDeg.toFixed(1)}deg)`; }
-function stickReset() { stickId = null; S.stick = 0; wheelDeg = 0; stickEl.classList.remove('on'); stickShow(); }
+let stickId = null, stickX0 = 0, stickDir = 0;
+const slideMode = () => save.settings.wheel === 'slide';
+function steerBtn(d) { if (d === stickDir) return; if (stickDir) input[stickDir < 0 ? 'left' : 'right'] = false; stickDir = d; if (d) input[d < 0 ? 'left' : 'right'] = true; stickEl.classList.toggle('l', d < 0); stickEl.classList.toggle('r', d > 0); }
+function stickReset() { stickId = null; S.stick = 0; steerBtn(0); stickKnob.style.transform = ''; stickEl.classList.remove('on'); }
 stickEl.addEventListener('pointerdown', (e) => {
-  e.preventDefault(); e.stopPropagation(); Snd.init(); S.touchDrive = true; stickId = e.pointerId; stickP = { x: e.clientX, y: e.clientY }; stickEl.classList.add('on');
+  e.preventDefault(); e.stopPropagation(); if (stickId !== null) stickReset(); Snd.init(); S.touchDrive = true; stickId = e.pointerId; stickEl.classList.add('on');
+  const r = stickEl.getBoundingClientRect(), cx = r.left + r.width / 2; stickX0 = Math.abs(e.clientX - cx) < r.width * 0.22 ? e.clientX : cx; // 滑桿：按在旁邊＝直接往那邊轉
   try { stickEl.setPointerCapture(e.pointerId); } catch (_) { /* 忽略 */ }
   stickMove(e);
 });
 function stickMove(e) {
   if (e.pointerId !== stickId) return;
-  const r = stickEl.getBoundingClientRect(), R = r.width / 2, x = e.clientX - r.left - R, y = e.clientY - r.top - r.height / 2; let v;
-  if (joyMode()) { // 圓形搖桿：圓鈕跟著手指走
-    const M = R * 0.58, d = Math.hypot(x, y), f = d > M ? M / d : 1; v = clamp(x / M, -1, 1); stickKnob.style.transform = `translate(${x * f}px,${y * f}px)`;
-  } else { // 方向盤：繞著圓心轉；手指靠近中間時左右滑也可以
-    const px = stickP.x - r.left - R, py = stickP.y - r.top - r.height / 2, d = Math.min(Math.hypot(x, y), Math.hypot(px, py)), w = clamp((d / R - 0.28) / 0.25, 0, 1);
-    let da = Math.atan2(y, x) - Math.atan2(py, px); da = Math.atan2(Math.sin(da), Math.cos(da)) * 57.3;
-    wheelDeg = clamp(wheelDeg + w * da + (1 - w) * (x - px) / R * 100, -WHEEL_MAX, WHEEL_MAX); v = wheelDeg / WHEEL_MAX; stickShow();
+  const r = stickEl.getBoundingClientRect();
+  if (!slideMode()) { // 左右按鈕：按左半邊往左、右半邊往右，手指不用放開也能滑過去換邊
+    const x = e.clientX - r.left - r.width / 2; if (Math.abs(x) > 4 || !stickDir) steerBtn(x < 0 ? -1 : 1); return;
   }
-  stickP = { x: e.clientX, y: e.clientY };
-  S.stick = Math.abs(v) < 0.04 ? 0.0001 * (Math.sign(v) || 1) : v;
+  const M = r.width * 0.36, d = clamp(e.clientX - stickX0, -M, M), v = d / M;
+  S.stick = Math.abs(v) < 0.05 ? 0.0001 * (Math.sign(v) || 1) : v; stickKnob.style.transform = `translateX(${d}px)`;
 }
 stickEl.addEventListener('pointermove', stickMove);
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) stickEl.addEventListener(ev, (e) => { if (e.pointerId === stickId) stickReset(); });
 stickEl.addEventListener('contextmenu', (e) => e.preventDefault());
-stickEl.classList.toggle('joy', joyMode());
+stickEl.classList.toggle('slide', slideMode());
 unstickEl.addEventListener('click', () => rescue());
 // 拖曳畫面：車庫轉鏡頭、開車時環顧四周
 // v34：兩根手指捏合＝鏡頭遠近（手機平板）
@@ -2608,7 +2605,7 @@ function renderMenu() {
       <div class="opts" style="margin-bottom:8px">${DEPOTS.map((d, i) => (save.garages || []).includes(i) ? `<button class="opt sel" disabled>✅ ${d.emoji} ${d.name}</button>` : `<button class="opt" data-act="garage-${i}">${d.emoji} ${d.name}</button>`).join('')}</div>
       <div class="unlock"><b>等級解鎖：</b>${Object.entries(CAT_LEVEL).map(([c, l]) => `${L.lv >= l ? '✅' : '🔒'} 等級 ${l}「${c}」`).join('　')}<br>送貨經驗值：基本 60 ＋ 運費 ÷ 8 ＋ 每顆星 25（危險品、重型機械再加 60）</div>`;
   } else if (menuTab === 'drive') {
-    h += `<div class="set-row"><span>手機方向操控</span><div class="opts">${opt('wheel', 'wheel', '圓形方向盤')}${opt('wheel', 'joy', '圓形搖桿')}</div></div>`;
+    h += `<div class="set-row"><span>手機方向操控</span><div class="opts">${opt('wheel', 'btn', '左右按鈕')}${opt('wheel', 'slide', '左右滑桿')}</div></div>`;
     h += `<div class="set-row"><span>倒車輔助（推哪邊車尾就往哪邊，放開自動拉直）</span><div class="opts">${opt('revAssist', true, '開')}${opt('revAssist', false, '關（真實）')}</div></div>
       <div class="set-row"><span>路面導航箭頭</span><div class="opts">${opt('ar', true, '開')}${opt('ar', false, '關')}</div></div>
       <div class="set-row"><span>氣壓煞車（真實：連續踩煞車氣會不夠，要等）</span><div class="opts">${opt('air', true, '開')}${opt('air', false, '關（簡單）')}</div></div>
@@ -2675,7 +2672,7 @@ $('#menuBody').addEventListener('click', (e) => {
     save.settings[k] = v; persist(); Snd.click();
     if (k === 'music') Snd.setMusic(v);
     if (k === 'gearbox') refreshButtons();
-    if (k === 'wheel') { stickEl.classList.toggle('joy', joyMode()); stickReset(); }
+    if (k === 'wheel') { stickEl.classList.toggle('slide', slideMode()); stickReset(); }
     if (k === 'quality' || k === 'traffic' || k === 'post' || k === 'glb') { location.reload(); return; }
     renderMenu(); return;
   }
