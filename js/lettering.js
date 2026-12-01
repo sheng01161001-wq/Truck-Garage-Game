@@ -51,7 +51,10 @@ export function tintGrad(ctx, w, h, mode, c1, c2, paint) {
 // ---------- 文字 ----------
 export const FX = [['none', '沒有'], ['outline', '描邊'], ['shadow', '陰影'], ['block', '立體'], ['glow', '發光'], ['double', '雙描邊']];
 export const TEXT_DEFAULTS = {}, TEXT_NUM = { X: [-0.45, 0.45], Y: [-0.45, 0.45], S: [0.15, 2.2], R: [-45, 45], K: [-0.1, 0.6] };
-for (const [p, x, y, s] of [['cab', 0.04, 0.1, 0.36], ['trailer', 0, 0, 0.9]]) Object.assign(TEXT_DEFAULTS, {
+// 可以打字的地方：[代號, 名稱, 預設前後（左右）, 預設上下, 預設大小]；front/back/rear 是 v65 貼在正面、背面的
+export const TEXT_PLACES = [['cab', '車頭側面', 0.04, 0.1, 0.36], ['front', '車頭正面', 0, -0.205, 0.45], ['back', '車頭背面', 0, -0.2, 0.6], ['trailer', '拖車側面', 0, 0, 0.9], ['rear', '拖車車尾', 0, -0.12, 0.8]];
+export const DECAL_PLACES = ['front', 'back', 'rear'];
+for (const [p, , x, y, s] of TEXT_PLACES) Object.assign(TEXT_DEFAULTS, {
   [p + 'TextStr']: '', [p + 'TextFont']: 'black', [p + 'TextGrad']: 'off', [p + 'TextC1']: '#ffd60a', [p + 'TextC2']: '#ff3b30', [p + 'TextC3']: '#7b2ff7', [p + 'TextFx']: 'outline', [p + 'TextFxC']: '#111111', [p + 'TextItalic']: 'off',
   [p + 'TextX']: x, [p + 'TextY']: y, [p + 'TextS']: s, [p + 'TextR']: 0, [p + 'TextK']: 0.02,
 });

@@ -8,6 +8,7 @@ import { setTruckDirt, withAO } from './truckMaterials.js';
 import { paintAtlas } from './truckCustomization.js';
 import { drawSticker, paintOverlay } from './stickers.js';
 import { drawLettering, makeGrad, tintGrad } from './lettering.js';
+import { makeDecal } from './decals.js';
 import { applyRealTruck, buildRealTrailer, realKey } from './truckParts.js';
 import { treadTex, rimTex, plateTex, woodTex, gravelTex, drawGrime, stripeTex } from './textures.js';
 
@@ -741,6 +742,14 @@ export function buildRig(cfg, dirt = 0) {
     ({ camLocal, mirrorLocal, frontZ, wheelbase, rimMat, chG, cabG } = applyRealTruck({ cfg, m, base, paintMat: paint, kitPaint: paintPlain, own, geos, tractor, C, front, spins, windshield, wipers, spots, beams, screenMats, setWheel: (w) => { steeringWheel = w; } }));
   }
 
+  // v65：車頭正面、背面、拖車車尾的文字
+  const letterDecal = (p, parent, root, key, dir, pick) => {
+    if (!(cfg[p + 'TextStr'] || '').trim()) return;
+    const s = surface(1024, 512, (ctx, w, h, redraw) => drawLettering(ctx, w, h, { ...cfg, [p + 'TextX']: 0, [p + 'TextY']: 0 }, p, false, 1, redraw), false);
+    const d = makeDecal({ key, root, pick, dir, tex: s.tex, X: cfg[p + 'TextX'] || 0, Y: cfg[p + 'TextY'] || 0 });
+    if (d) { parent.add(d); geos.push(d.geometry); own.push(d.material); }
+  };
+  if (RS && cabG) for (const [p, dir] of [['front', 1], ['back', -1]]) letterDecal(p, cabG, cabG, [RS, dir, cfg.visor, cfg.spoiler].join(), dir, (o) => !o.userData.noAO && !/Wiper|Mirror|__lightbar/.test(o.material.name + o.name)); // 裝了遮陽板、導流罩就貼在它們上面
   // ================= 拖車 =================
   const trailer = new THREE.Group(); trailer.rotation.order = 'YXZ';
   const tBody = new THREE.Group(); tBody.position.y = 1.3; trailer.add(tBody);
@@ -755,7 +764,8 @@ export function buildRig(cfg, dirt = 0) {
     sideS.tex.flipY = sideR.tex.flipY = false; // GLB 的 UV 上下跟畫布相反
     const tm = (tex) => { const mm = withAO(new THREE.MeshPhysicalMaterial({ map: tex, metalness: 0.25, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35 }), 1); own.push(mm); return mm; };
     load = buildRealTrailer({ cfg, m, base, type: tType, sideMat: tm(sideS.tex), sideMatR: tm(sideR.tex), plainMat: tm(flatS.tex), own, geos, trailer, T, tSpins });
-    if (tType === 'flat') { // 平板車的名字在前擋板（朝後）
+    letterDecal('rear', T, MODELS.trailer, 'trailer' + tType, -1, (o) => [tType, 'chassis', 'tail_l', 'tail_r'].includes(o.name.split('__')[0]));
+    if (tType === 'flat' && !(cfg.rearTextStr || '').trim()) { // 平板車的名字在前擋板（朝後）；有打車尾文字就讓給它
       const ns = surface(512, 256, (ctx, w, h, redraw) => tp(ctx, w, h, redraw, true), false), g = new THREE.PlaneGeometry(2.3, 1.15); geos.push(g);
       const nm = new THREE.MeshStandardMaterial({ map: ns.tex, roughness: 0.5 }); own.push(nm); part(T, g, nm, 0, 2.2, 0.79, 0, Math.PI, 0);
     }
