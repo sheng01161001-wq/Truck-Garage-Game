@@ -14,8 +14,8 @@ let W = 0, H = 0, DPR = 1, K = 1, VW = 1280; // VW＝設計寬度
 // ---------------- 存檔（只改卡車外觀欄位，其他欄位原封不動） ----------------
 function readSave() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } }
 let save = readSave();
-const TRUCK_DEF = { cabColor: '#b71c1c', trailerColor: '#e9ecef', paint: 'normal', bumper: 'std', spoiler: 'off', lightbar: 'off', stacks: 'off', rims: 'std', visor: 'off', name: '我的卡車' };
-const truckCfg = () => ({ ...TRUCK_DEF, ...(save.truck || {}) });
+const TRUCK_DEF = { cabColor: '#b71c1c', trailerColor: '#e9ecef', paint: 'normal', bumper: 'std', spoiler: 'off', lightbar: 'off', stacks: 'off', rims: 'std', visor: 'off', name: 'XC卡車改裝' };
+const truckCfg = () => { const c = { ...TRUCK_DEF, ...(save.truck || {}) }; if (c.name === '我的卡車') c.name = TRUCK_DEF.name; return c; }; // 舊預設名換成新的
 const owned = (cat, id) => ['std', 'off', 'normal'].includes(id) || (save.owned || []).includes(cat + ':' + id);
 function writeTruck(fields) {
   const cur = readSave(); cur.truck = { ...(cur.truck || {}), ...fields };
@@ -440,7 +440,7 @@ function renderTruck(braking, scale = 1.18) {
     g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(14, 228, 512, 10);
     const light = parseInt(cfg.trailerColor.slice(1), 16), lum = ((light >> 16) * 0.3 + ((light >> 8) & 255) * 0.59 + (light & 255) * 0.11);
     g.fillStyle = lum > 150 ? '#1b2735' : '#ffffff'; g.font = 'bold 56px "Microsoft JhengHei", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(String(cfg.name || '我的卡車').slice(0, 8), 270, 150);
+    g.fillText(String(cfg.name || 'XC卡車改裝').slice(0, 8), 270, 150);
     g.fillStyle = '#ffb020'; for (let x = 30; x < 520; x += 60) g.fillRect(x, 222, 30, 5); // 反光條
   }
   // 尾燈（煞車時亮）
@@ -957,7 +957,7 @@ function drawGarage(dt) {
   }
   ctx.globalCompositeOperation = 'source-over';
   // 標題
-  ctx.fillStyle = 'rgba(247,198,107,0.9)'; ctx.font = `900 ${Math.round(22 * K)}px "Microsoft JhengHei", sans-serif`; ctx.textAlign = 'left'; ctx.fillText('CUSTOM GARAGE　專屬改裝車庫', 24 * K, H * 0.2);
+  ctx.fillStyle = 'rgba(247,198,107,0.9)'; ctx.font = `900 ${Math.round(22 * K)}px "Microsoft JhengHei", sans-serif`; ctx.textAlign = 'left'; ctx.fillText('XC卡車改裝　專屬改裝車庫', 24 * K, H * 0.2);
 }
 
 autoLights(); refreshUI();

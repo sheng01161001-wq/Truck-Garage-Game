@@ -575,7 +575,7 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
     const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=4;return tex;
   }
   // J：物流公司車隊模型，具備獨立車色、公司標識與車牌。
-  function makeManagedTruck(color = '#1f5fa8', companyName='小棒槌物流', unitName='物流車 01', plate='BK-001') {
+  function makeManagedTruck(color = '#1f5fa8', companyName='XC物流', unitName='物流車 01', plate='BK-001') {
     const root = new THREE.Group();
     const bodyMat = new THREE.MeshPhysicalMaterial({ color, metalness: 0.48, roughness: 0.28, clearcoat: 0.8 });
     const trailerMat = new THREE.MeshPhysicalMaterial({ color: '#c7cdd2', metalness: 0.28, roughness: 0.42, clearcoat: 0.35 });
@@ -642,7 +642,7 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
     for(let i=0;i<lens.length;i++){if(dist<=lens[i]||i===lens.length-1){const a=points[i],b=points[i+1],t=lens[i]?dist/lens[i]:0;return{x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t,y:(a.y??0)+((b.y??0)-(a.y??0))*t,hd:Math.atan2(b.x-a.x,b.z-a.z),segment:i,segmentT:t,next:b};}dist-=lens[i];}
     return { ...points[points.length-1], hd:0, segment:lens.length-1, segmentT:1, next:points[points.length-1] };
   }
-  function syncFleet(units = [], companyName='小棒槌物流') {
+  function syncFleet(units = [], companyName='XC物流') {
     const ids = new Set(units.map(u => u.id));
     for (const [id, item] of managedFleet) if (!ids.has(id)) { scene.remove(item.g); managedFleet.delete(id); }
     for (const u of units) {
@@ -654,7 +654,7 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
       item.unit=u;
     }
   }
-  function updateFleet(units = [], dt = 1/60, time = 0, companyName='小棒槌物流') {
+  function updateFleet(units = [], dt = 1/60, time = 0, companyName='XC物流') {
     syncFleet(units,companyName);
     for (const u of units) {
       const item=managedFleet.get(u.id); if(!item) continue;

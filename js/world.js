@@ -612,7 +612,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     }
   }
   // 改裝廠（車庫外觀）
-  shed(GARAGE_BLD.x, GARAGE_BLD.z, 16, 9, 20, '#3d4a57', -Math.PI / 2, '🔧 改裝廠', '#1d3557');
+  shed(GARAGE_BLD.x, GARAGE_BLD.z, 16, 9, 20, '#3d4a57', -Math.PI / 2, '🔧 XC卡車改裝廠', '#1d3557');
 
   // ---------- 隨機大樓 ----------
   let placed = 0, tries = 0;
@@ -859,7 +859,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
       const tick = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.018, 0.055), stageRing);
       tick.position.set(Math.cos(a) * 8.25, 0.06, 5 + Math.sin(a) * 8.25); tick.rotation.y = -a; g.add(tick);
     }
-    const floorLabel = boardTex('CUSTOM TRUCK　/　SHOWROOM', '#101820', '#e9b653', 1024, 128);
+    const floorLabel = boardTex('XC卡車改裝　/　SHOWROOM', '#101820', '#e9b653', 1024, 128);
     const floorSign = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 1.05), new THREE.MeshBasicMaterial({ map: floorLabel, transparent: true, depthWrite: false }));
     floorSign.rotation.x = -Math.PI / 2; floorSign.position.set(0, 0.035, -16.5); g.add(floorSign);
     const wt = corrugatedTex('#c7ccd1', 3); wt.repeat.set(6, 2);

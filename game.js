@@ -29,7 +29,7 @@ import { clamp, wrapAngle } from './js/util.js';
 import { structHeights, deckBlocked } from './js/elevated.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v66';
+const VERSION = 'v67';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -45,7 +45,7 @@ const DEFAULT_TRUCK = {
   horn: 'normal', glow: 'off',
   tires: 'std', brakes: 'std', suspension: 'std', chassis: 'std', skirts: 'off', tanks: 'alu', interior: 'black', ambient: 'off', headlight: 'white',
   engine: 'e450', gbx: 'g12', sidelights: 'off', cabacc: 'none',
-  trailerColor: '#e9ecef', trailerColor2: '#9aa7b4', trailerGradient: 'off', trailerPattern: 'none', trailerPatColor: '#1d3557', name: '我的卡車',
+  trailerColor: '#e9ecef', trailerColor2: '#9aa7b4', trailerGradient: 'off', trailerPattern: 'none', trailerPatColor: '#1d3557', name: 'XC卡車改裝',
   cabDecalData: '', cabDecalX: 0, cabDecalY: 0, cabDecalScale: 0.34, cabDecalRotation: 0,
   trailerDecalData: '', trailerDecalX: 0, trailerDecalY: 0, trailerDecalScale: 0.42, trailerDecalRotation: 0,
 };
@@ -189,10 +189,18 @@ const GRAD_KEYS = ['cabGradient', 'trailerGradient', 'patternGradient', 'trailer
 const PALETTE = ['#b71c1c', '#e65100', '#f9a825', '#2e7d32', '#00695c', '#0277bd', '#1a237e', '#4a148c',
   '#ad1457', '#f5f5f5', '#9e9e9e', '#37474f', '#111111', '#5d4037', '#c0a062', '#00e5ff'];
 
+// v67：改名：沒改過的舊預設名（卡車、公司）換成新的；收藏、測試模式的備份也一起
+function renameDefaults(s) {
+  if (!s || typeof s !== 'object') return s;
+  const T = (t) => { if (t && t.name === '我的卡車') t.name = 'XC卡車改裝'; }, C = (c) => { if (c && c.name === '小棒槌物流') c.name = 'XC物流'; };
+  T(s.truck); C(s.company); if (Array.isArray(s.fleet)) for (const v of s.fleet) if (v) { T(v); T(v.truck); }
+  if (s.testBak) { T(s.testBak.truck); C(s.testBak.company); }
+  return s;
+}
 function loadSave() {
   let s = null;
-  try { s = migrateSave(JSON.parse(localStorage.getItem(SAVE_KEY))); } catch (e) { s = null; }
-  const out = { coins: 500, owned: [], deliveries: 0, truck: { ...DEFAULT_TRUCK }, fleet: [], company: { name: '小棒槌物流', trucks: 1, engineLevel: 0, fuelLevel: 0, revenue: 0, expenses: 0, contracts: 0, wages: 0, maintenance: 0, fuelCost: 0, fleetLog: [], queuedCargo: null, fleetUnits: [] }, fuel: 1, damage: 0, dirt: 0.15,
+  try { s = renameDefaults(migrateSave(JSON.parse(localStorage.getItem(SAVE_KEY)))); } catch (e) { s = null; }
+  const out = { coins: 500, owned: [], deliveries: 0, truck: { ...DEFAULT_TRUCK }, fleet: [], company: { name: 'XC物流', trucks: 1, engineLevel: 0, fuelLevel: 0, revenue: 0, expenses: 0, contracts: 0, wages: 0, maintenance: 0, fuelCost: 0, fleetLog: [], queuedCargo: null, fleetUnits: [] }, fuel: 1, damage: 0, dirt: 0.15,
     settings: { time: 'day', weather: 'clear', quality: PHONE ? 'low' : 'high', traffic: 'normal', volume: 1, post: true, mirrors: true, fps: false, glb: true, gearbox: 'auto', steer: 'normal', shake: true, autoLights: true, air: false, ar: true, revAssist: true }, odo: 0, loan: 0, loanT: 0, ledger: [], xp: 0, garages: [], ver: SAVE_VER, ach: [], flags: {} };
   if (s && typeof s === 'object') {
     if (Number.isFinite(s.coins) && s.coins >= 0) out.coins = Math.floor(s.coins);
@@ -1196,7 +1204,7 @@ function sellFleetTruck(id) {
 // F：多台卡車收藏、切換與展示照
 function saveCurrentToFleet() {
   if (save.fleet.length >= 8) { toast('收藏車庫已滿（最多 8 台），請先刪除一台'); return; }
-  const entry = { id: `truck-${Date.now()}-${Math.random().toString(36).slice(2,7)}`, name: String(draft.name || '我的卡車').slice(0,16), truck: JSON.parse(JSON.stringify(draft)), photo: '', savedAt: Date.now() };
+  const entry = { id: `truck-${Date.now()}-${Math.random().toString(36).slice(2,7)}`, name: String(draft.name || 'XC卡車改裝').slice(0,16), truck: JSON.parse(JSON.stringify(draft)), photo: '', savedAt: Date.now() };
   save.fleet.unshift(entry);
   if (!persist()) { save.fleet.shift(); toast('儲存空間不足，請移除大型彩繪圖片或刪除部分收藏'); return; }
   renderGarage(); toast(`🏆 已收藏「${entry.name}」`);
@@ -1294,7 +1302,7 @@ $('#gBody').addEventListener('click', e => {
 });
 $('#gBody').addEventListener('change', e => {
   const name = e.target.closest('#companyName');
-  if (name) { save.company.name = String(name.value || '我的物流公司').trim().slice(0,20) || '我的物流公司'; persist(); traffic.syncFleet(save.company.fleetUnits,save.company.name); toast('物流公司名稱已儲存，車隊側邊識別同步更新'); }
+  if (name) { save.company.name = String(name.value || 'XC物流').trim().slice(0,20) || 'XC物流'; persist(); traffic.syncFleet(save.company.fleetUnits,save.company.name); toast('物流公司名稱已儲存，車隊側邊識別同步更新'); }
 });
 
 function renderBuyBar() {
@@ -2349,7 +2357,7 @@ function renderTitleStats() {
 // v59：主選單右邊的車輛資料
 function renderTitleCard() {
   const t = save.truck, q = summary(t), pct = (v) => Math.round(v * 100), bar = (n, v, c) => `<div class="tc-bar"><span>${n}</span><i><b style="width:${pct(v)}%;background:${c}"></b></i><em>${pct(v)}%</em></div>`;
-  $('#tCard').innerHTML = `<div class="tc-kick">目前車輛</div><h2>${escapeHtml(t.name || '我的卡車')}</h2><div class="tc-sub">${t.cabStyle === 'us' ? '美式長鼻曳引車' : '歐式平頭曳引車'}　${q.axle}</div>
+  $('#tCard').innerHTML = `<div class="tc-kick">目前車輛</div><h2>${escapeHtml(t.name || 'XC卡車改裝')}</h2><div class="tc-sub">${t.cabStyle === 'us' ? '美式長鼻曳引車' : '歐式平頭曳引車'}　${q.axle}</div>
     <div class="tc-grid"><div><b>${q.hp}</b><small>匹馬力</small></div><div><b>${q.gears}</b><small>速變速箱</small></div><div><b>${q.fuel ? q.fuel + '%' : '原廠'}</b><small>油耗</small></div></div>
     <dl><dt>引擎</dt><dd>${itemOf('engine', t.engine)?.name || ''}</dd><dt>渦輪</dt><dd>${itemOf('turbo', t.turbo)?.name || ''}</dd><dt>懸吊</dt><dd>${q.susp}</dd><dt>煞車</dt><dd>${q.brake}</dd><dt>輪胎</dt><dd>${itemOf('tires', t.tires)?.name || ''}</dd><dt>烤漆</dt><dd>${itemOf('paint', t.paint)?.name || ''}</dd></dl>
     ${bar('車況', 1 - save.damage, '#5fd08a')}${bar('油量', save.fuel, '#ffb547')}${bar('清潔', 1 - save.dirt, '#6db8ff')}
@@ -2374,7 +2382,7 @@ function renderMenu() {
   } else if (menuTab === 'career') {
     const L = levelOf(save.xp || 0), j = save.jobs || { done: 0, stars: 0 }, earned = (save.ledger || []).filter((e) => e.cat === '送貨').reduce((a, e) => a + e.v, 0);
     const title = L.lv >= 15 ? '傳奇運輸王' : L.lv >= 10 ? '資深老司機' : L.lv >= 6 ? '專業司機' : L.lv >= 3 ? '正式司機' : '見習司機';
-    h += `<div class="career-head"><div class="career-lv">${L.lv}<small>等級</small></div><div><b style="font-size:20px">${escapeHtml(save.truck.name || '我的卡車')}｜${title}</b><div class="studio-note" style="margin:2px 0">${escapeHtml(save.company.name)}　經驗值 ${L.cur} / ${L.need}</div><div class="xpbar"><i style="width:${Math.round(L.cur / L.need * 100)}%"></i></div></div></div>
+    h += `<div class="career-head"><div class="career-lv">${L.lv}<small>等級</small></div><div><b style="font-size:20px">${escapeHtml(save.truck.name || 'XC卡車改裝')}｜${title}</b><div class="studio-note" style="margin:2px 0">${escapeHtml(save.company.name)}　經驗值 ${L.cur} / ${L.need}</div><div class="xpbar"><i style="width:${Math.round(L.cur / L.need * 100)}%"></i></div></div></div>
       <div class="cstats"><div><small>送貨趟數</small><b>${save.deliveries}</b></div><div><small>平均評價</small><b>${j.done ? '⭐ ' + (j.stars / j.done).toFixed(1) : '—'}</b></div><div><small>總里程</small><b>${((save.odo || 0) / 1000).toFixed(1)} 公里</b></div>
       <div><small>現金</small><b>💰 ${save.coins.toLocaleString()}</b></div><div><small>貸款</small><b>${(save.loan || 0).toLocaleString()}</b></div><div><small>公司卡車</small><b>${save.company.trucks} 台</b></div>
       <div><small>最近送貨收入</small><b>${earned.toLocaleString()}</b></div><div><small>成就</small><b>${(save.ach || []).length} / ${ACH.length}</b></div><div><small>收藏卡車</small><b>${save.fleet.length} 台</b></div></div>
