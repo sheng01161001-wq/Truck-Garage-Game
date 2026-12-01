@@ -201,7 +201,7 @@ export function drawCluster(cv, d) {
   ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 2; ctx.stroke();
   const r = 86;
   dial(ctx, 112, 104, r, d.rpm, 2500, 500, '轉速 ×100', `檔位 ${d.gear}`, { labelDiv: 100, bands: [{ from: 1000, to: 1500, c: '#2ecc71' }, { from: 2100, to: 2500, c: '#e74c3c' }], big: d.gear });
-  dial(ctx, W - 112, 104, r, d.kmh, 120, 20, '公里/小時', d.cruise ? `定速 ${d.cruise}` : '速度', { big: String(Math.round(d.kmh)) });
+  dial(ctx, W - 112, 104, r, d.kmh, 180, 20, '公里/小時', d.cruise ? `定速 ${d.cruise}` : '速度', { big: String(Math.round(d.kmh)) });
   const mx = W / 2;
   arrow(ctx, mx - 16, 24, -1, d.indL && d.blink);
   arrow(ctx, mx + 16, 24, 1, d.indR && d.blink);
@@ -217,7 +217,7 @@ export function drawCluster(cv, d) {
   ctx.fillStyle = '#7f8c99'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center';
   const odo = d.odo >= 1000 ? (d.odo / 1000).toFixed(1) + ' km' : Math.round(d.odo) + ' m';
   ctx.fillText(`總重 ${d.tons} 噸｜里程 ${odo}｜氣壓 ${(d.air * 10).toFixed(1)} bar${d.retarder ? '｜排氣煞車' : ''}`, mx, 174);
-  ctx.fillStyle = d.kmh > d.speedLimit + 1 ? '#ff5a5a' : '#a9c4d8'; ctx.font = 'bold 12px sans-serif';
+  ctx.fillStyle = '#a9c4d8'; ctx.font = 'bold 12px sans-serif';
   const bt = d.brakeTemp > 0.3 ? `　煞車 ${Math.round(80 + d.brakeTemp * 420)}°C` : '';
   ctx.fillText(`速限 ${d.speedLimit} km/h${bt}${d.rollover ? '　側翻救援：按 Backspace' : ''}`, mx, 193);
 }
@@ -252,12 +252,12 @@ export function drawDash(cv, d) {
   ctx.fillStyle = g; roundRectPath(ctx, 2, 2, W - 4, H + 60, 64); ctx.fill(); ctx.strokeStyle = '#6a737c'; ctx.lineWidth = 3; ctx.stroke();
   const r = 148, y = 168;
   bigDial(ctx, 172, y, r, d.rpm, 2500, 500, '轉速 ×100', { div: 100, red: 2100, bands: [{ from: 1000, to: 1500, c: '#2ecc71' }, { from: 2100, to: 2500, c: '#e74c3c' }], sub: d.manual ? '手排' : '自排' });
-  bigDial(ctx, W - 172, y, r, d.kmh, 120, 20, '公里／時', { limit: d.speedLimit, sub: d.cruise ? `定速 ${d.cruise}` : '', subCol: '#7dffb0' });
+  bigDial(ctx, W - 172, y, r, d.kmh, 180, 20, '公里／時', { limit: d.speedLimit, sub: d.cruise ? `定速 ${d.cruise}` : '', subCol: '#7dffb0' });
   // 中間：數字時速、檔位、速限
-  const mx = W / 2, over = d.kmh > d.speedLimit + 1;
+  const mx = W / 2;
   arrow2(ctx, mx - 150, 36, -1, d.indL && d.blink); arrow2(ctx, mx + 150, 36, 1, d.indR && d.blink);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = over ? '#ff6b5e' : '#8ef0ff'; ctx.font = 'bold 92px sans-serif'; ctx.fillText(String(Math.round(d.kmh)), mx, 78);
+  ctx.fillStyle = '#8ef0ff'; ctx.font = 'bold 92px sans-serif'; ctx.fillText(String(Math.round(d.kmh)), mx, 78);
   ctx.fillStyle = '#93a1ae'; ctx.font = '20px sans-serif'; ctx.fillText('km/h', mx, 130);
   ctx.fillStyle = '#11202a'; roundRectPath(ctx, mx - 132, 146, 112, 50, 12); ctx.fill(); ctx.fillStyle = d.gear === 'R' ? '#ff8a80' : '#ffd166'; ctx.font = 'bold 36px sans-serif'; ctx.fillText(d.gear, mx - 76, 172);
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(mx + 76, 171, 30, 0, Math.PI * 2); ctx.fill(); ctx.lineWidth = 8; ctx.strokeStyle = '#e02020'; ctx.beginPath(); ctx.arc(mx + 76, 171, 26, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = '#111'; ctx.font = 'bold 26px sans-serif'; ctx.fillText(String(d.speedLimit), mx + 76, 173);

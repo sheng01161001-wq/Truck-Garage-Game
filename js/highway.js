@@ -244,7 +244,7 @@ export function hwBlocked(x, z, r) {
   return false;
 }
 
-// 收費站：每個車道一支柵欄，慢下來（30 公里以下）才會打開
+// 收費站：每個車道一支柵欄，慢下來（現金 60 公里以下；ETC 不用減速）才會打開
 const ISLANDS = [-14, -7, 0, 7, 14];
 for (const side of [1, -1]) for (let k = 0; k < 3; k++) {
   const a = 7 * k + 0.7, b = 7 * k + 6.3;
@@ -273,8 +273,8 @@ export function updateHighway(dt, rigPts, carPos, speed) {
       if (!lane(q.o)) continue;
       const before = (g.s - q.s) * g.side; // 正的＝還沒到柵欄
       if (Math.abs(before) < 13 && g.open > 0.3) want = true; // 車子正在通過，不能放下
-      if (Math.abs(before) < 26 && speed < 8.4) want = true;
-      if (g.etc && before > -13 && before < 45 && speed < 16.8) want = true; // ETC：60 公里以下自動感應
+      if (Math.abs(before) < 40 && speed < 16.8) want = true; // v61：現金車道 60 以下
+      if (g.etc && before > -13 && before < Math.max(45, speed * 2)) want = true; // v61：ETC 不用減速，提早感應
     }
     for (const c of carPos) {
       if (inCity(c.x, c.z)) continue;

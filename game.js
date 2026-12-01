@@ -26,7 +26,7 @@ import { drawCluster, drawDash, drawMinimap, computeRoute, drawWorldMap, mapBoun
 import { clamp, wrapAngle } from './js/util.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v60';
+const VERSION = 'v61';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -405,7 +405,7 @@ const CARGOS = [
 ];
 const CARGO_CATS = { '一般貨物': '📦', '農產品': '🌾', '貨櫃': '🚢', '鋼材': '🔩', '木材': '🌲', '建築材料': '🧱', '工業設備': '⚙️', '重型機械': '🚜', '冷凍貨物': '❄️', '危險品': '⚠️' };
 const TRAILER_N = { box: '廂型拖車', flat: '平板拖車', dump: '砂石斗' };
-const cargoRule = (j) => j.danger ? '不能進隧道、限速 80' : j.heavy ? '超重、限速 60' : j.fresh ? '要準時，遲到會壞' : j.fragile ? '易碎，輕輕開' : '';
+const cargoRule = (j) => j.danger ? '危險品，別撞到' : j.heavy ? '超重，轉彎慢慢來' : j.fresh ? '要準時，遲到會壞' : j.fragile ? '易碎，輕輕開' : '';
 // v38：職業等級（經驗值每級需要越來越多）、高等級才能接的貨
 const levelOf = (xp) => { let lv = 1, need = 500, left = xp; while (left >= need && lv < 50) { left -= need; lv++; need = Math.round(need * 1.18); } return { lv, cur: left, need }; };
 const CAT_LEVEL = { '危險品': 3, '重型機械': 4, '貨櫃': 2, '工業設備': 2 };
@@ -472,10 +472,9 @@ function updateDispatchFleet(dt) {
 function makeJob(fromIdx = null, cargoIdx = null) {
   const r = Math.random;
   const ci = cargoIdx == null ? Math.floor(r() * CARGOS.length) : clamp(cargoIdx, 0, CARGOS.length - 1);
-  const c0 = CARGOS[ci], noTunnel = (i) => !(c0.danger && DEPOTS[i].kind === 'lumber'); // 危險品不能進隧道：不接林場的單
+  const c0 = CARGOS[ci];
   let a = fromIdx ?? Math.floor(r() * DEPOTS.length);
-  if (!noTunnel(a)) a = (a + 1) % DEPOTS.length;
-  let b, guard = 0; do { b = Math.floor(r() * DEPOTS.length); } while ((b === a || !noTunnel(b)) && guard++ < 50);
+  let b, guard = 0; do { b = Math.floor(r() * DEPOTS.length); } while (b === a && guard++ < 50);
   const A = DEPOTS[a], B = DEPOTS[b], c = CARGOS[ci];
   const contract = CONTRACTS.find(v => CARGOS[v.cargo] === c) || null;
   const routeLen = computeRoute({ x: A.x, z: A.z, y: 0 }, B).len;
@@ -491,7 +490,7 @@ function newMission(fromIdx = null, cargoIdx = null, job = null) {
   if (cargoIdx == null && !job && Number.isInteger(save.company.queuedCargo)) cargoIdx = save.company.queuedCargo;
   save.company.queuedCargo = null;
   const j = job || makeJob(fromIdx, cargoIdx);
-  S.mission = { ...j, stage: 'pickup', wait: 0, elapsed: 0, cargoDmg: 0, fuel0: save.fuel, dmg0: save.damage, redLights: 0, speeding: 0 };
+  S.mission = { ...j, stage: 'pickup', wait: 0, elapsed: 0, cargoDmg: 0, fuel0: save.fuel, dmg0: save.damage };
   S.loadT = 0; S.route = null;
   // v36：任務的拖車停在裝貨點，要自己開過去倒車連接（如果剛卸下的拖車就在這裡，就用同一台）
   const pose = depotTrailerPose(j.from);
@@ -516,7 +515,7 @@ function coupleTrailer() {
   if (m && m.stage === 'pickup') {
     m.stage = 'deliver'; S.bumpsThisJob = 0; rig.setLoaded(true); S.route = null;
     Snd.coin(); popup(`🔗 拖車接好了！${m.cargo.split(' ')[0]} ${m.tons} 噸`);
-    toast(m.danger ? '⚠️ 危險品：不能開進隧道、時速不要超過 80' : m.heavy ? '🚜 超重貨物：時速不要超過 60，轉彎慢慢來' : m.tons >= 20 ? `載了 ${m.tons} 噸：煞車距離會變長，下坡用排氣煞車` : '跟著導航線把貨送到目的地', 3000);
+    toast(m.danger ? '⚠️ 危險品：小心別撞到東西' : m.heavy ? '🚜 超重貨物：轉彎慢慢來' : m.tons >= 20 ? `載了 ${m.tons} 噸：煞車距離會變長，下坡用排氣煞車` : '跟著導航線把貨送到目的地', 3000);
   }
 }
 // 接單板：送完貨（或按 📋）挑下一張訂單；第一張一定是「就在這裡裝貨」的
@@ -539,8 +538,7 @@ function renderJobBoard() {
     h += `<div class="receipt"><div class="stars">${st(receipt.stars)}</div>
       <div class="row"><span>運費（${escapeHtml(receipt.cargo)}）</span><b>${receipt.reward}</b></div>
       ${receipt.timeBonus ? `<div class="row"><span>準時獎金</span><b class="pos">+${receipt.timeBonus}</b></div>` : ''}
-      ${receipt.latePenalty ? `<div class="row"><span>遲到扣款</span><b class="neg">−${receipt.latePenalty}</b></div>` : ''}
-      ${receipt.dmgPenalty ? `<div class="row"><span>貨物損傷 ${receipt.dmgPct}%</span><b class="neg">−${receipt.dmgPenalty}</b></div>` : ''}
+      ${receipt.dmgPct ? `<div class="row"><span>貨物損傷</span><b>${receipt.dmgPct}%</b></div>` : ''}
       ${receipt.bonus ? `<div class="row"><span>零碰撞獎金</span><b class="pos">+${receipt.bonus}</b></div>` : ''}
       ${receipt.fleet ? `<div class="row"><span>車隊營收</span><b class="pos">+${receipt.fleet}</b></div>` : ''}
       <div class="row"><span>花了 ${mmss(receipt.elapsed)}（時限 ${mmss(receipt.deadline)}）</span><b>${receipt.elapsed <= receipt.deadline ? '準時' : '遲到'}</b></div>
@@ -586,18 +584,16 @@ function cargoTons() { return S.mission && S.mission.stage === 'deliver' ? S.mis
 function checkMission(dt) {
   const m = S.mission; if (!m) return;
   m.elapsed = (m.elapsed || 0) + dt;
-  if (Math.abs(S.v) * 3.6 > S.speedLimit + 8) m.speeding = (m.speeding || 0) + dt;
   // 貨物損傷：急煞、碎石路高速顛簸（易碎貨更怕）
   if (m.stage === 'deliver') {
     const fr = m.fragile ? 2.2 : 1;
     const decel = -((S.v - (S.prevV ?? S.v)) / Math.max(dt, 1e-3)); S.prevV = S.v;
-    if (decel > 4.5) m.cargoDmg = Math.min(1, m.cargoDmg + dt * 0.02 * fr);
+    if (decel > 6.4) m.cargoDmg = Math.min(1, m.cargoDmg + dt * 0.02 * fr);
     if (S.lastSurface !== 'road' && Math.abs(S.v) > 8) m.cargoDmg = Math.min(1, m.cargoDmg + dt * 0.006 * fr);
     if (S.rollover) m.cargoDmg = 1;
   }
   if (m.stage === 'deliver') {
     if (m.fresh && m.elapsed > m.deadline) m.cargoDmg = Math.min(1, m.cargoDmg + dt * 0.003); // 生鮮遲到慢慢壞掉
-    if (m.danger && !m.tunFined && inTunnel(S.x, S.y + 1, S.z)) { m.tunFined = true; m.redLights = (m.redLights || 0) + 1; money(-500, '罰款', '危險品進隧道'); persist(); toast('⚠️ 危險品不能進隧道！罰款 500 金幣', 3000); Snd.no(); }
   }
   if (m.wait > 0) { m.wait -= dt; return; }
   if (m.stage === 'pickup') return; // v36：裝貨＝到裝貨點倒車連接拖車（coupleTrailer）
@@ -618,21 +614,17 @@ function checkMission(dt) {
       const bonus = S.bumpsThisJob === 0 && m.cargoDmg < 0.02 ? Math.round(m.reward * 0.15) : 0;
       const late = Math.max(0, m.elapsed - m.deadline), early = m.elapsed <= m.deadline;
       const timeBonus = early && m.urgent ? Math.round(m.reward * 0.15) : 0;
-      const latePenalty = Math.round(m.reward * Math.min(0.5, late / 10 * 0.03));
-      const dmgPenalty = Math.round(m.reward * Math.min(0.9, m.cargoDmg));
       const fleetGross = Math.max(0, save.company.trucks - 1) * 120;
       const fleetCost = Math.max(0, save.company.trucks - 1) * 45;
-      const payout = Math.max(0, m.reward + bonus + timeBonus - latePenalty - dmgPenalty + fleetGross - fleetCost);
+      const payout = Math.max(0, m.reward + bonus + timeBonus + fleetGross - fleetCost);
       let stars = 5; const notes = [];
       if (!early) { stars--; if (late > 60) stars--; }
       if (m.cargoDmg > 0.4) stars -= 2; else if (m.cargoDmg > 0.1) stars--;
-      if (m.redLights > 0) { stars--; notes.push(`闖紅燈 ${m.redLights} 次`); }
-      if (m.speeding > 10) { stars--; notes.push(`超速 ${Math.round(m.speeding)} 秒`); }
       // v42：車輛損壞、駕駛安全（碰撞次數）也算分；油耗只做紀錄
       const vehDmg = Math.max(0, save.damage - (m.dmg0 ?? save.damage)), fuelUsed = Math.max(0, m.fuel0 - save.fuel);
       if (vehDmg > 0.1) { stars--; notes.push(`車損 +${Math.round(vehDmg * 100)}%`); }
       if (S.bumpsThisJob > 2) { stars--; notes.push(`碰撞 ${S.bumpsThisJob} 次`); }
-      const score = [['運送時間', early], ['車輛損壞', vehDmg <= 0.1], ['貨物損壞', m.cargoDmg <= 0.1], ['交通違規', !m.redLights && m.speeding <= 10], ['燃油消耗', fuelUsed < 0.25], ['駕駛安全', S.bumpsThisJob <= 2]];
+      const score = [['運送時間', early], ['車輛損壞', vehDmg <= 0.1], ['貨物損壞', m.cargoDmg <= 0.1], ['燃油消耗', fuelUsed < 0.25], ['駕駛安全', S.bumpsThisJob <= 2]];
       stars = clamp(stars, 1, 5);
       money(payout, '送貨', m.cargo); save.deliveries++;
       const lv0 = levelOf(save.xp || 0).lv, gain = Math.round(60 + m.reward / 8 + stars * 25 + (m.danger || m.heavy ? 60 : 0));
@@ -647,7 +639,7 @@ function checkMission(dt) {
       save.company.expenses += fleetCost; save.company.contracts++;
       persist(); updateCoins();
       Snd.coin(); setTimeout(() => Snd.buy(), 350); popup(`💰 +${payout}`);
-      const receipt = { cargo: m.cargo, reward: m.reward, timeBonus, latePenalty, dmgPenalty, dmgPct: Math.round(m.cargoDmg * 100), bonus, fleet: fleetGross - fleetCost, payout, stars, elapsed: m.elapsed, deadline: m.deadline, fuelCost: Math.max(0, Math.round((m.fuel0 - save.fuel) * 60)), notes, score };
+      const receipt = { cargo: m.cargo, reward: m.reward, timeBonus, dmgPct: Math.round(m.cargoDmg * 100), bonus, fleet: fleetGross - fleetCost, payout, stars, elapsed: m.elapsed, deadline: m.deadline, fuelCost: Math.max(0, Math.round((m.fuel0 - save.fuel) * 60)), notes, score };
       const here = m.to;
       // v36：卸完貨把拖車留在卸貨區（拖車大栓在第五輪的位置），換成空車頭
       S.coupled = false; S.parked = { x: S.x + Math.sin(S.heading) * 0.15, z: S.z + Math.cos(S.heading) * 0.15, h: S.trailerHeading, y: S.y }; S.trailerHeading = S.heading; S.yA = S.y;
@@ -1339,11 +1331,11 @@ function buyPending() {
 insp = createInspector({ S, SHOWROOM, scene, camera, canvas, $, getRig: () => rig, getCfg: () => draft, cardsHtml, pick: selectItem, buy: buyPending, off: (c) => REAL_SPEC[realKey(c)].off, toast, click: () => Snd.click(), inGarage });
 
 // ================= 重車物理 =================
-const GEARS12 = [14.9, 11.7, 9.1, 7.1, 5.6, 4.4, 3.4, 2.7, 2.1, 1.6, 1.28, 1.0], GEARS14 = [...GEARS12, 0.86, 0.74], FINAL = 2.85, EFF = 0.88, RW = 0.53, R_GEAR = 13;
+const GEARS12 = [14.9, 11.7, 9.1, 7.1, 5.6, 4.4, 3.4, 2.7, 2.1, 1.6, 1.28, 1.0], GEARS14 = [...GEARS12, 0.86, 0.74], FINAL = 2.1, EFF = 0.88, RW = 0.53, R_GEAR = 13;
 let GEARS = GEARS12; // v37：14 速多兩個超速檔
-const PULL = 1.35; // v49：整體動力倍率（遊戲手感，比真車有力一點）
+const PULL = 3; // v61：整體動力倍率（使用者要開快一點；終傳比 2.85→2.1，最高檔才跑得到 160）
 const ENGINE_MUL = { e450: 1, e550: 1.18, e650: 1.36 };
-let L = 3.8; const LT = 10.7, VMAX = 33; // v45：L＝軸距，換成寫實模型時用模型的軸距 // v32：最高約 120 公里（真實聯結車國道約 90～110）
+let L = 3.8; const LT = 10.7, VMAX = 45; // v61：最高約 160 公里 // v45：L＝軸距，換成寫實模型時用模型的軸距
 function torque(rpm) {
   if (rpm < 1000) return 1700 + (rpm - 600) * 2;
   if (rpm <= 1400) return 2500;
@@ -1394,7 +1386,6 @@ function drive(dt) {
   const grip = (surf === 'road' ? 1 : surf === 'gravel' ? 0.72 : 0.78) * (wet ? wetMul : 1) * snowMul * dryMul * loadGrip;
   const crr = surf === 'road' ? 0.008 : surf === 'gravel' ? 0.042 : 0.028;
   S.speedLimit = speedLimitAt(S.x, S.z, S.y);
-  if (S.coupled && S.mission && S.mission.stage === 'deliver') { if (S.mission.danger) S.speedLimit = Math.min(S.speedLimit, 80); if (S.mission.heavy) S.speedLimit = Math.min(S.speedLimit, 60); } // v36：危險品、重型機械限速
   // 油門、煞車慢慢踩下去
   if (S.cruise && (input.down || S.handbrake || S.v < 5 || !S.engineOn)) { S.cruise = 0; toast('定速巡航：取消', 900); }
   const cruiseThr = S.cruise && !input.up ? clamp((S.cruise - S.v) * 0.6 + 0.25, 0, 1) : 0; // v40：定速巡航
@@ -1450,7 +1441,7 @@ function drive(dt) {
   else if (save.settings.gearbox === 'manual' && !rev && S.rpm < 800 && accelPedal > 0.3 && S.gear > 1 && Math.abs(S.v) > 0.5) S.hint = '轉速太低沒力氣，按 Ctrl（－）降檔';
   if (S.shiftT <= 0 && accelPedal > 0 && !S.handbrake && !springBrake && !wrongWay) {
     F = accelPedal * PULL * torque(S.rpm) * (1 + save.company.engineLevel * 0.08) * (ENGINE_MUL[save.truck.engine] || 1) * PF.power * ratio * FINAL * EFF / RW * power;
-    F = Math.min(F, 2.6 * mass * grip); // 抓地力上限
+    F = Math.min(F, 3.8 * mass * grip); // 抓地力上限
     if (!rev && S.v > VMAX + save.company.engineLevel * 0.7) F = 0;
     if (rev && S.v < (S.coupled && save.settings.revAssist !== false ? -2.6 : -4)) F = 0; // 輔助時倒慢一點比較好控制
     if (rev) F = -F;
@@ -1460,19 +1451,19 @@ function drive(dt) {
   let a = F / mass - dir * resist / mass - 9.81 * S.grade; // 上坡變慢、下坡變快
   // 排氣煞車：放開油門時在中高轉速幫忙減速（重車更明顯），下坡用它控速
   if (S.retarder && S.engineOn && !neutral && !rev && accelPedal < 0.05 && S.v > 3) a -= Math.min(1.4, 0.35 + S.rpm / 2400) * (0.6 + 0.4 * Math.min(1, tons / 20));
-  // v32：不再自動壓到速限（之前市區最快只有 50）；超速只會提醒、影響送貨評價
+  // v61：超速、闖紅燈都不提醒也不罰，只有最高速上限
   if (!rev && S.v > VMAX + save.company.engineLevel * 0.7 + 0.3) a -= (S.v - (VMAX + save.company.engineLevel * 0.7)) * 1.5;
   if (rev && S.v < -5) a += (-5 - S.v) * 1.5; // 倒車下坡也不會越倒越快
   // 煞車：重車煞車距離比較長
   const ceramic = save.truck.brakes === 'ceramic';
   const fade = 1 - clamp((S.brakeTemp - (ceramic ? 0.7 : 0.45)) * 0.62, 0, 0.38);
-  let brakeDecel = brakePedal * (ceramic ? 6.0 : 5.2) * grip * (1 - tons / 65) * fade; // 重車煞車距離長：滿載大約是空車的 1.6 倍
+  let brakeDecel = brakePedal * (ceramic ? 8.4 : 7.4) * grip * (1 - tons / 65) * fade; // 重車煞車距離長：滿載大約是空車的 1.6 倍
   if (wrongWay) brakeDecel = Math.max(brakeDecel, accelPedal * 4.6 * grip * (1 - tons / 65));
   if (S.handbrake || springBrake) brakeDecel = Math.max(brakeDecel, 4.5 * grip); // 手煞車／彈簧煞車
   S.v += a * dt;
   if (brakeDecel > 0) { const dv = brakeDecel * dt; S.v = Math.abs(S.v) <= dv ? 0 : S.v - Math.sign(S.v) * dv; }
   // 長時間重煞車會累積煞車溫度；放開煞車後逐漸冷卻，熱衰退會降低制動力。
-  S.brakeTemp = clamp(S.brakeTemp + (brakePedal * (Math.abs(S.v) / 24) * 0.22 * (0.7 + mass / 60000) - 0.035) * dt, 0, 1); // 越重越容易熱
+  S.brakeTemp = clamp(S.brakeTemp + (brakePedal * (Math.abs(S.v) / 34) * 0.22 * (0.7 + mass / 60000) - 0.035) * dt, 0, 1); // 越重越容易熱
   if (S.brakeTemp > 0.6 && brakePedal > 0) S.hint = S.retarder ? '🔥 煞車太燙了！放開煞車讓它涼一下' : '🔥 煞車太燙了！打開「排氣煞車」下坡比較不用踩煞車';
   if (Math.abs(S.v) < 0.05 && accelPedal < 0.05) S.v = 0;
   // 氣壓煞車「嘶」：剛停下來
@@ -1482,7 +1473,7 @@ function drive(dt) {
 
   // 轉向：方向盤慢慢轉，車速越快能轉的角度越小
   const stickOn = S.stick !== 0 && S.stick !== undefined, sx = stickOn ? -Math.sign(S.stick) * Math.pow(Math.abs(S.stick), 1.35) : (input.left ? 1 : 0) - (input.right ? 1 : 0); // v53：搖桿推多少轉多少（中間比較細）
-  let target = sx * (0.6 / (1 + Math.abs(S.v) * 0.07));
+  let target = sx * Math.min(0.6 / (1 + Math.abs(S.v) * 0.07), Math.atan(11 * L / Math.max(1, S.v * S.v))); // v61：高速時方向盤不會一下打太多
   // v54：倒車輔助：方向推哪邊、拖車尾就往哪邊走；放開就自動拉直（倒聯結車本來會自己越折越彎，折到底就拉不回來）
   const assist = rev && S.coupled && S.v < 0.3 && save.settings.revAssist !== false; S.revAssistOn = assist;
   if (assist) target = reverseSteer(wrapAngle(S.heading - S.trailerHeading), sx);
@@ -1503,7 +1494,7 @@ function drive(dt) {
   if (S.coupled) S.trailerHeading += (S.v / LT) * Math.sin(S.heading - S.trailerHeading) * dt; else S.trailerHeading = S.heading;
   // 折刀（拖車甩尾）：濕地或打滑時重踩煞車又在轉彎，拖車會往外甩
   const relJ = wrapAngle(S.heading - S.trailerHeading);
-  if (S.coupled && brakePedal > 0.6 && Math.abs(S.v) > 11 && grip < 0.9 && Math.abs(S.steer) > 0.08) {
+  if (S.coupled && brakePedal > 0.6 && Math.abs(S.v) > 11 && grip < 0.9 && Math.abs(S.steer) > Math.min(0.08, 22 / (S.v * S.v))) {
     S.jackT += dt; S.trailerHeading -= Math.sign(relJ || S.steer) * 0.5 * Math.min(1, S.jackT) * dt;
     if (S.jackT > 0.6 && !S.hint) S.hint = '⚠️ 拖車快甩尾了！放開煞車、把方向盤回正';
   } else S.jackT = Math.max(0, S.jackT - dt * 2);
@@ -1519,12 +1510,12 @@ function drive(dt) {
     S.x = px; S.z = pz; S.heading = ph; S.trailerHeading = pth;
     const impact = Math.abs(S.v);
     if (impact > 1.5) {
-      const dmg = impact * 0.007 * (hit.car ? 0.6 : 1);
+      const dmg = Math.min(impact, 24) * 0.007 * (hit.car ? 0.6 : 1);
       save.damage = clamp(save.damage + dmg * PF.dmg, 0, 1); S.bumpsThisJob++;
       Snd.thud(clamp(impact / 12, 0.3, 1)); S.shake = Math.min(1.2, impact / 10);
       toast(hit.car ? `撞到車了！車損 +${Math.round(dmg * 100)}%` : `碰撞！車損 +${Math.round(dmg * 100)}%`, 1300);
-      if (hit.car && impact > 4) { traffic.crash(hit.car, 25); const pay = Math.round(impact * 15); money(-pay, '賠償', '撞到別的車'); persist(); setTimeout(() => toast(`💥 肇事賠償 ${pay} 金幣`, 1800), 1300); } // 被撞的車停在路邊閃故障燈
-      if (S.mission && S.mission.stage === 'deliver') S.mission.cargoDmg = Math.min(1, S.mission.cargoDmg + impact * 0.012 * (S.mission.fragile || S.mission.danger ? 2.2 : 1)); // 貨物也會撞壞
+      if (hit.car && impact > 4) { traffic.crash(hit.car, 25); } // 被撞的車停在路邊閃故障燈
+      if (S.mission && S.mission.stage === 'deliver') S.mission.cargoDmg = Math.min(1, S.mission.cargoDmg + Math.min(impact, 24) * 0.012 * (S.mission.fragile || S.mission.danger ? 2.2 : 1)); // 貨物也會撞壞
     }
     S.v = -S.v * 0.2;
   }
@@ -1589,7 +1580,6 @@ function drive(dt) {
     S.hint = `加油中… ${Math.round(save.fuel * 100)}%`;
   }
   restService(dt, stopped);
-  if (S.v * 3.6 > S.speedLimit + 8 && !S.hint) S.hint = `⚠️ 超過速限 ${S.speedLimit}（會影響送貨評價）`;
   if (wet && Math.abs(S.v) > 16 && !S.hint) S.hint = '🌧 下雨路滑：煞車距離變長，跟前車保持距離';
   if (env.state.snow && Math.abs(S.v) > 12 && !S.hint) S.hint = '❄️ 雪地很滑：慢慢開、提早煞車';
   redLightCheck();
@@ -1599,24 +1589,21 @@ function drive(dt) {
   Snd.update({ rpm: S.rpm, throttle: accelPedal, speed: S.v, surface: surf, rain: wet, running: !noFuel && S.engineOn, inside: S.cam === 2, retard: S.retarder, storm: env.state.weather === 'storm' || env.state.weather === 'heavy' });
 }
 
-// 紅綠燈：前面紅燈會提醒；紅燈還開過路口就跳「闖紅燈」
+// 紅綠燈：前面紅燈會提醒（v61：闖紅燈不罰錢）
 function redLightCheck() {
-  if (!inCity(S.x, S.z) || S.y > 2.5) { S.rlCross = null; return; }
+  if (!inCity(S.x, S.z) || S.y > 2.5) return;
   const fx = Math.sin(S.heading), fz = Math.cos(S.heading), axis = Math.abs(fx) > Math.abs(fz) ? 'x' : 'z';
   const along = axis === 'x' ? S.x : S.z, cross = axis === 'x' ? S.z : S.x, d = (axis === 'x' ? fx : fz) > 0 ? 1 : -1;
   const line = ROADS.find((r) => Math.abs(cross - r) < 8);
-  if (line === undefined) { S.rlCross = null; return; }
+  if (line === undefined) return;
   // 前面最近的有燈路口
   let next = null;
   for (const r of ROADS) { const ds = (r - along) * d; if (ds > -8 && ds < 60 && (next === null || ds < (next - along) * d)) next = r; }
-  if (next === null) { S.rlCross = null; return; }
+  if (next === null) return;
   const cx = axis === 'x' ? next : line, cz = axis === 'x' ? line : next;
   if (!hasLight(cx, cz)) return;
   const ds = (next - along) * d, st = lightState(S.time, axis);
   if (st === 'r' && ds > 8 && ds < 45 && !S.hint && Math.abs(S.v) > 1) S.hint = '🚦 前面紅燈，請停在路口前';
-  const inside = ds < 7 && ds > -7, key = cx + ',' + cz;
-  if (inside && S.rlCross !== key) { S.rlCross = key; if (st === 'r' && Math.abs(S.v) > 3) { money(-200, '罰款', '闖紅燈'); persist(); toast('🚦 闖紅燈！罰款 200 金幣，要等綠燈喔', 2200); Snd.no(); if (S.mission) S.mission.redLights = (S.mission.redLights || 0) + 1; } }
-  if (!inside && S.rlCross === key && ds < -7) S.rlCross = null;
 }
 
 // 收費站：車頭經過收費亭扣過路費；太快會提醒減速
@@ -1624,7 +1611,8 @@ const TOLL = 15, TOLL_ETC = 10; // ETC 打折
 function tollCheck(px, pz, fx, fz) {
   if (inCity(px, pz)) { S.tollSide = null; S.tollPaid = false; return; }
   const q = hwProject(px, pz);
-  if (q.s < 0 || q.s > 110 || Math.abs(q.o) > 23) { S.tollSide = null; S.tollPaid = false; return; }
+  if (q.s < 0 || q.s > 200 || Math.abs(q.o) > 23) { S.tollSide = null; S.tollPaid = false; return; }
+  if (q.s > 110) { S.tollSide = null; S.tollPaid = false; } // 110～200 只提醒，不算收費
   const side = Math.sign(q.s - TOLL_S) || 1;
   if (S.tollSide && side !== S.tollSide && !S.tollPaid) { // 一次進出收費站只收一次（撞到柵欄退回來不會再扣）
     S.tollPaid = true;
@@ -1635,9 +1623,9 @@ function tollCheck(px, pz, fx, fz) {
   S.tollSide = side;
   const p = HW_PTS[q.i], along = Math.sign((fx * p.fx + fz * p.fz) * S.v);
   const ahead = (TOLL_S - q.s) * along;
-  if (ahead > 2 && ahead < 50) {
-    if (isEtcLane(q.o)) { if (Math.abs(S.v) > 16.8) S.hint = 'ETC 車道：減速到 60 以下，柵欄會自動打開'; }
-    else if (Math.abs(S.v) > 8.4) S.hint = '現金車道：減速到 30 以下柵欄才會開（靠中間的紫色 ETC 車道可以 60 通過）';
+  if (ahead > 2 && ahead < Math.max(50, Math.abs(S.v) * 3.2)) {
+    if (isEtcLane(q.o)) { if (!S.hint && Math.abs(S.v) > 8) S.hint = 'ETC 車道：不用減速，直接開過去'; }
+    else if (Math.abs(S.v) > 16.8) S.hint = '現金車道：減速到 60 以下柵欄才會開（靠中間的紫色 ETC 車道不用減速）';
   }
 }
 // 國道休息站：停在加油區加油、停在維修區修車
@@ -1762,7 +1750,7 @@ function updateCamera(dt) {
   }
   if (!inGarage() && S.mode !== 'title') camAntiClip(look, want); // v39：鏡頭不穿過建築、地面
   if (!camInit) { camPos.copy(want); camLook.copy(look); camInit = true; }
-  const k = showing() ? Math.min(1, dt * 6) : Math.min(1, dt * 3.2);
+  const k = Math.min(1, dt * (showing() ? 6 : 3.2 + Math.max(0, Math.abs(S.v) - 22) * 0.09)); // v61：開快時鏡頭跟緊一點
   camPos.lerp(want, k); camLook.lerp(look, k);
   camera.position.copy(camPos);
   if (S.shake > 0 && save.settings.shake !== false) camera.position.add(tmpV.set((Math.random() - 0.5) * S.shake, (Math.random() - 0.5) * S.shake, 0));
@@ -1865,7 +1853,7 @@ function updateHud(dt) {
   if (S.cam === 2) {
     drawCluster(cabCv, dash);
     const ci = $('#cabInfo') && `${Math.round(dash.kmh)}|${dash.gear}|${dash.speedLimit}`;
-    if (ci && ci !== lastCi) { lastCi = ci; $('#ciSpd').textContent = Math.round(dash.kmh); $('#ciGear').textContent = dash.gear; $('#ciLim').textContent = dash.speedLimit; $('#cabInfo').classList.toggle('over', dash.kmh > dash.speedLimit + 1); }
+    if (ci && ci !== lastCi) { lastCi = ci; $('#ciSpd').textContent = Math.round(dash.kmh); $('#ciGear').textContent = dash.gear; $('#ciLim').textContent = dash.speedLimit; }
   } else drawDash(clusterCv, dash);
   updateRouteArrows();
   drawMinimap(mapCv, { navText: S.mission ? S.navText : '', x: S.x, z: S.z, heading: S.heading, route: S.route, target: m ? missionTarget() : null, time: S.time, night: env.state.night > 0.5, cars: traffic.positions(), incidents: traffic.incidents(), selectedFleet: S.followFleetId ? traffic.fleetObject(S.followFleetId)?.position : null });
@@ -2059,7 +2047,7 @@ function frame(dt) {
   rig.spots.forEach((s) => { s.intensity = lightsOn ? (S.mode === 'title' ? 60 : S.highBeam ? 1500 : 900) * (rig.spots.length === 1 ? 1.7 : 1) : 0; s.distance = S.highBeam ? 160 : 90; s.angle = S.highBeam ? 0.42 : 0.5; s.target.position.y = S.highBeam ? 6 : 0; }); // 遠燈：抬高光束（截止線跟著抬高）
   if (rig.dome) rig.dome.intensity = S.dome && !inGarage() ? (rig.realModel ? 9 : 2.4) : 0;
   if (rig.fill) rig.fill.intensity = S.mode === 'drive' && S.cam === 2 ? (9 * (1 - env.state.night) + 1.2) * (env.state.wet ? 0.6 : 1) : 0;
-  if (S.mode === 'drive' && Math.abs(S.v) > 20) S.shake = Math.max(S.shake, (Math.abs(S.v) - 20) * 0.004); // v39：高速時鏡頭輕微震動
+  if (S.mode === 'drive' && Math.abs(S.v) > 20) S.shake = Math.max(S.shake, Math.min(0.055, (Math.abs(S.v) - 20) * 0.003)); // v39：高速時鏡頭輕微震動
   // v32：大燈光錐＋照在路面上的光斑（越暗越明顯；下雨霧天光錐更清楚）
   const beamK = lightsOn && S.mode === 'drive' ? clamp(env.state.night * 1.1 + (env.state.weather === 'fog' || rainyW(env.state.weather) ? 0.25 : 0), 0, 1) : 0;
   // 鏡頭在車頭前面（車頭視角）時光錐調淡，不然整個畫面白掉
