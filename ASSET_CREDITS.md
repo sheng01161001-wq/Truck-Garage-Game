@@ -55,3 +55,6 @@ XC卡車改裝 只使用免費、可商用、授權清楚的素材。CC BY 的�
 
 ## 車身文字字體（v64）
 - 從 jsDelivr 的 Fontsource 載入，沒有放在專案裡：Noto Sans TC、Noto Serif TC、LXGW WenKai TC、Huninn、Iansui、Yuji Boku、Dela Gothic One、Rampart One、DotGothic16、Racing Sans One、Black Ops One、Bungee、Orbitron、Pacifico、Monoton、Creepster、Press Start 2P（SIL Open Font License 1.1）、Permanent Marker（Apache License 2.0）
+
+## 連線（v68）
+- PeerJS 1.5.5（MIT），從 jsDelivr 載入；配對用 PeerJS 公開伺服器

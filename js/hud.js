@@ -64,6 +64,7 @@ export function drawMinimap(cv, st) {
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (st.cars) { ctx.fillStyle = '#d0d6dc'; for (const p of st.cars) { const [x, y] = toScreen(p.x, p.z); ctx.fillRect(x - 1.5, y - 1.5, 3, 3); } }
+  if (st.players) for (const p of st.players) { const [x, y] = toScreen(p.x, p.z); ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); } // v68 一起玩的人
   if (st.incidents) for (const p of st.incidents) { const [x, y] = toScreen(p.x, p.z); ctx.fillStyle = '#ff3b30'; ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x + 5.5, y + 4); ctx.lineTo(x - 5.5, y + 4); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(x - 0.7, y - 2.5, 1.4, 3.5); } // 事故：紅色三角
   if (st.selectedFleet) { const [x,y]=toScreen(st.selectedFleet.x,st.selectedFleet.z);ctx.fillStyle='#ff9f1c';ctx.beginPath();ctx.arc(x,y,7,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke(); } 
   const dot = (x, z, col, r, label) => {
@@ -134,6 +135,7 @@ export function drawWorldMap(cv, st, view) {
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * dpr; ctx.stroke();
     if (label) { ctx.font = `bold ${fs}px sans-serif`; ctx.lineWidth = 4 * dpr; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.strokeText(label, sx, sy - r - fs * 0.8); ctx.fillStyle = '#fff'; ctx.fillText(label, sx, sy - r - fs * 0.8); }
   };
+  for (const p of st.players || []) pin(p.x, p.z, p.color, p.n, true); // v68 一起玩的人
   for (const dp of DEPOTS) pin(dp.x, dp.z, dp === st.target ? '#ff9f1c' : dp.color, `${dp.emoji || ''} ${dp.name}`, dp === st.target);
   pin(GAS.x, GAS.z, '#c62828', '⛽ 加油站');
   pin(GARAGE_BLD.x, GARAGE_BLD.z, '#1d6fb8', '🔧 改裝廠');

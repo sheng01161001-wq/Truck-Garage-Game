@@ -32,6 +32,7 @@
     <!-- v50：電影海報式主選單 -->
     <nav class="tmenu">
       <button id="startBtn" class="ti main" disabled><b>開始駕駛</b></button>
+      <button class="ti" data-menu="net"><b>一起玩（連線）</b></button>
       <button class="ti" data-go="garage"><b>我的車庫</b></button>
       <button class="ti" data-go="mods"><b>車輛改裝</b></button>
       <button class="ti" data-go="jobs"><b>貨運任務</b></button>
@@ -59,6 +60,8 @@
 <div id="hud" class="hidden">
   <div class="top-left">
     <div id="coins" class="chip" title="金幣">💰 <span id="coinNum">0</span></div>
+    <button id="netChip" class="chip hidden" title="一起玩"></button>
+    <div id="netPanel" class="hidden"></div>
   </div>
   <!-- v50：上方綠色路牌導航＋提示、左下任務卡 -->
   <div id="navBox">

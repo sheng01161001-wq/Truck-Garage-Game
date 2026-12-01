@@ -102,8 +102,7 @@ function addGLB(cfg, targets, matFor) {
 }
 
 // 燈光狀態（大燈、煞車、方向燈、倒車、燈條）
-export function setTruckLights(s) {
-  const m = mats();
+export function setTruckLights(s, m = mats()) {
   m.head.emissiveIntensity = s.head ? 6 : 0.15;
   m.tail.emissiveIntensity = ((s.head ? 0.55 : 0.1) + (s.brake ? 1.5 : 0)) * (m.tail.userData.k || 1);
   m.indL.emissiveIntensity = s.indL ? 5 : 0.05;
@@ -344,10 +343,11 @@ function beamTexture(kind) {
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; SHARED.add(t); BEAM_TEX[kind] = t; return t;
 }
 // ======================================================================
-export function buildRig(cfg, dirt = 0) {
-  const m = mats(), W = wheelGeos();
+// opt.remote＝別的玩家的車：燈、材質自己一份（不會跟我的車一起亮），貼圖小一點
+export function buildRig(cfg, dirt = 0, opt = {}) {
+  const m = opt.remote ? Object.fromEntries(Object.entries(mats()).map(([k, v]) => [k, v.clone()])) : mats(), W = wheelGeos();
   const own = [], surfaces = [];
-  setTruckDirt(dirt);
+  if (opt.remote) own.push(...Object.values(m)); else setTruckDirt(dirt);
   const geos = [];
   const box = (x, y, z) => { const g = new THREE.BoxGeometry(x, y, z); geos.push(g); return g; };
   const rbox = (x, y, z, r = 0.08, s = 3) => { const g = new RoundedBoxGeometry(x, y, z, s, Math.min(r, x / 2 - 0.001, y / 2 - 0.001, z / 2 - 0.001)); geos.push(g); return g; };
@@ -376,7 +376,7 @@ export function buildRig(cfg, dirt = 0) {
   own.push(paint, paintPlain);
   if (RS) { // 寫實車頭的烤漆畫布（髒污改由材質即時計算，不畫在畫布上）
     const pb = MODELS[RS].userData.paintBox, sideK = pb ? (pb.max.y - pb.min.y) / (pb.max.z - pb.min.z) : 1; // 側面畫布（正方形）和實際車身的寬高比
-    const atlas = surface(LOW_LIGHTS ? 2304 : 3072, LOW_LIGHTS ? 768 : 1024, (ctx, w, h, redraw) => paintAtlas(ctx, w, h, { fill: (c, a, b) => { fillPaint(c, a, b, base, cfg.cabColor2, cfg.cabGradient); paintOverlay(c, a, b, cfg.paint, base, cfg.cabColor2); }, pattern: (c, a, b) => drawPattern(c, a, b, cfg.pattern, cfg.patternColor, cfg.patternColor2, cfg.patternGradient), artwork: (c, a, b, flip) => { drawSticker(c, a, b, cfg, 'cab', flip, sideK); drawLettering(c, a, b, cfg, 'cab', flip, sideK, redraw); drawArtwork(c, a, b, cfg, 'cab', redraw); } }), false);
+    const atlas = surface(opt.remote ? 1536 : LOW_LIGHTS ? 2304 : 3072, opt.remote ? 512 : LOW_LIGHTS ? 768 : 1024, (ctx, w, h, redraw) => paintAtlas(ctx, w, h, { fill: (c, a, b) => { fillPaint(c, a, b, base, cfg.cabColor2, cfg.cabGradient); paintOverlay(c, a, b, cfg.paint, base, cfg.cabColor2); }, pattern: (c, a, b) => drawPattern(c, a, b, cfg.pattern, cfg.patternColor, cfg.patternColor2, cfg.patternGradient), artwork: (c, a, b, flip) => { drawSticker(c, a, b, cfg, 'cab', flip, sideK); drawLettering(c, a, b, cfg, 'cab', flip, sideK, redraw); drawArtwork(c, a, b, cfg, 'cab', redraw); } }), false);
     paint = makePaintMat(cfg.paint, atlas.tex, cfg.cabColor2); own.push(paint);
   }
 
@@ -871,6 +871,7 @@ export function buildRig(cfg, dirt = 0) {
     beams, camLocal, cabInner: C, frontZ, screenMats, mirrorLocal, wheelbase, realModel: !!RS, realTrailer, paint, paintPlain, rimMat: cfg.rims === 'color' && !cfg.c_rims ? rimMat : null,
     chG, cabG, chameleon: cham, glowMat, glowLight, rainbowGlow: cfg.glow === 'rainbow' && !cfg.c_glow,
     setLoaded(v) { if (load) load.visible = v; },
+    mats: m,
     redrawDirt(d) { setTruckDirt(d); if (!RS) surfaces.forEach((s) => s.redraw(d)); },
     dispose() {
       tractor.removeFromParent(); trailer.removeFromParent();

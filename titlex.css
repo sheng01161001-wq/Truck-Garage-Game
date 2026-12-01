@@ -58,3 +58,11 @@ body:has(#garage:not(.hidden)) #tutBox { display: none !important; }
 .font-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
 .fnt { border: 2px solid #26313d; border-radius: 11px; background: #17202a; color: #f3f6f8; padding: 7px 3px; cursor: pointer; min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 4px; align-items: center; }
 .fnt b { white-space: nowrap; line-height: 1.25; max-width: 100%; overflow: hidden; } .fnt small { font-size: 11px; color: #9aa7b4; } .fnt.sel { border-color: #ff9f1c; background: #2a2116; }
+/* v68：一起玩 */
+#netChip { cursor: pointer; border: 0; font: inherit; color: #fff; margin-left: 6px; } .top-left { display: flex; align-items: flex-start; flex-wrap: wrap; z-index: 30; } #netChip.hidden, #netPanel.hidden { display: none; }
+#netPanel { position: absolute; left: 0; top: 46px; width: 230px; padding: 10px; border-radius: 14px; background: rgba(10,14,19,.93); border: 1px solid #33414f; z-index: 40; display: grid; gap: 7px; color: #eef3f7; }
+.net-row { display: flex; align-items: center; gap: 8px; font-size: 15px; padding: 3px 2px; } .net-row i { width: 13px; height: 13px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px #fff3; } .net-row small { margin-left: auto; color: #9fb0bd; font-size: 13px; }
+.net-emo { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin: 6px 0; } .net-emo button { font-size: 21px; padding: 5px 0; border-radius: 10px; border: 1px solid #33414f; background: #17202a; cursor: pointer; }
+.net-code { text-align: center; margin: 6px 0 10px; } .net-code small { display: block; color: #9fb0bd; } .net-code b { font-size: 44px; letter-spacing: 8px; color: #ffcf6b; font-family: Consolas, monospace; }
+.net-in { width: 130px; padding: 8px 10px; border-radius: 8px; border: 1px solid #566372; background: #0b0f14; color: #fff; font-size: 17px; text-transform: none; }
+#netCode { text-transform: uppercase; letter-spacing: 3px; width: 110px; }

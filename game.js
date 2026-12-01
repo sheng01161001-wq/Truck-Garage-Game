@@ -15,6 +15,8 @@ import { NEW_DEFAULTS, NEW_CATALOG, NEW_KEYS, PART_TABS, perf, summary } from '.
 import { updateStreetLife } from './js/streetlife.js';
 import { STICKERS, STICKER_DEFAULTS, SPECIAL_COLORS, NEW_PAINTS, stickerThumb } from './js/stickers.js';
 import { FONTS, GRADS, TEXT_GRADS, FX, TEXT_DEFAULTS, TEXT_NUM, TEXT_PLACES, DECAL_PLACES, COLORABLE, CST_DEFAULTS, fontOf, fontCss, preloadFonts } from './js/lettering.js';
+import { createNet, EMOTES, FLAG, MAX_PLAYERS, CODE_LEN, cleanNick, cleanCode, PCOLORS } from './js/net.js';
+import { createRemotes } from './js/remotes.js';
 import { createInspector } from './js/inspector.js';
 import { REAL_SPEC, realKey } from './js/truckParts.js';
 import { terrainReady } from './js/terrain.js';
@@ -29,7 +31,7 @@ import { clamp, wrapAngle } from './js/util.js';
 import { structHeights, deckBlocked } from './js/elevated.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v67';
+const VERSION = 'v68';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -189,6 +191,29 @@ const GRAD_KEYS = ['cabGradient', 'trailerGradient', 'patternGradient', 'trailer
 const PALETTE = ['#b71c1c', '#e65100', '#f9a825', '#2e7d32', '#00695c', '#0277bd', '#1a237e', '#4a148c',
   '#ad1457', '#f5f5f5', '#9e9e9e', '#37474f', '#111111', '#5d4037', '#c0a062', '#00e5ff'];
 
+// 車子設定一個一個檢查，不合格的用預設（讀存檔、連線收到別人的車都用這個；decal＝要不要收自己上傳的圖片）
+function sanitizeTruck(src, decal = true) {
+  const out = { truck: { ...DEFAULT_TRUCK } }, s = { truck: src };
+  if (!src || typeof src !== 'object') return out.truck;
+  for (const k of COLOR_KEYS) if (/^#[0-9a-f]{6}$/i.test(s.truck[k])) out.truck[k] = s.truck[k];
+  if (typeof s.truck.stickerText === 'string') out.truck.stickerText = s.truck.stickerText.slice(0, 10);
+  for (const p of ['cab', 'trailer']) { for (const k of ['StickerX', 'StickerY']) if (Number.isFinite(s.truck[p + k])) out.truck[p + k] = clamp(s.truck[p + k], -0.45, 0.45); if (Number.isFinite(s.truck[p + 'StickerScale'])) out.truck[p + 'StickerScale'] = clamp(s.truck[p + 'StickerScale'], 0.2, 2); }
+  if (typeof s.truck.name === 'string') out.truck.name = s.truck.name.slice(0, 8);
+  for (const k of ITEM_KEYS) if (typeof s.truck[k] === 'string') out.truck[k] = s.truck[k];
+  for (const k of GRAD_KEYS) if (GRADS.some((g) => g[0] === s.truck[k])) out.truck[k] = s.truck[k];
+  for (const k of Object.keys(CST_DEFAULTS)) if (/^#[0-9a-f]{6}$/i.test(s.truck[k])) out.truck[k] = s.truck[k];
+  for (const p of TEXT_PLACES.map((q) => q[0] + 'Text')) {
+    if (typeof s.truck[p + 'Str'] === 'string') out.truck[p + 'Str'] = s.truck[p + 'Str'].slice(0, 16);
+    for (const [k, L] of [['Font', FONTS], ['Grad', TEXT_GRADS], ['Fx', FX]]) if (L.some((g) => g[0] === s.truck[p + k])) out.truck[p + k] = s.truck[p + k];
+    if (['on', 'off'].includes(s.truck[p + 'Italic'])) out.truck[p + 'Italic'] = s.truck[p + 'Italic'];
+    for (const [k, [a, b]] of Object.entries(TEXT_NUM)) if (Number.isFinite(s.truck[p + k])) out.truck[p + k] = clamp(s.truck[p + k], a, b);
+  }
+  if (decal) for (const k of ['cabDecalData', 'trailerDecalData']) if (typeof s.truck[k] === 'string' && s.truck[k].startsWith('data:image/')) out.truck[k] = s.truck[k];
+  for (const k of ['cabDecalX','cabDecalY','trailerDecalX','trailerDecalY']) if (Number.isFinite(s.truck[k])) out.truck[k] = clamp(s.truck[k], -0.45, 0.45);
+  for (const k of ['cabDecalScale','trailerDecalScale']) if (Number.isFinite(s.truck[k])) out.truck[k] = clamp(s.truck[k], 0.08, 0.9);
+  for (const k of ['cabDecalRotation','trailerDecalRotation']) if (Number.isFinite(s.truck[k])) out.truck[k] = clamp(s.truck[k], -180, 180);
+  return out.truck;
+}
 // v67：改名：沒改過的舊預設名（卡車、公司）換成新的；收藏、測試模式的備份也一起
 function renameDefaults(s) {
   if (!s || typeof s !== 'object') return s;
@@ -238,25 +263,7 @@ function loadSave() {
     else if (Number.isFinite(s.deliveries)) out.xp = Math.round(s.deliveries * 120); // 舊存檔：照送貨次數補經驗值
     if (Number.isFinite(s.loanT)) out.loanT = Math.max(0, s.loanT);
     if (Array.isArray(s.ledger)) out.ledger = s.ledger.filter((e) => e && Number.isFinite(e.v) && typeof e.cat === 'string').slice(0, 200).map((e) => ({ t: Number(e.t) || 0, cat: e.cat.slice(0, 12), note: String(e.note || '').slice(0, 40), v: Math.round(e.v) }));
-    if (s.truck && typeof s.truck === 'object') {
-      for (const k of COLOR_KEYS) if (/^#[0-9a-f]{6}$/i.test(s.truck[k])) out.truck[k] = s.truck[k];
-      if (typeof s.truck.stickerText === 'string') out.truck.stickerText = s.truck.stickerText.slice(0, 10);
-      for (const p of ['cab', 'trailer']) { for (const k of ['StickerX', 'StickerY']) if (Number.isFinite(s.truck[p + k])) out.truck[p + k] = clamp(s.truck[p + k], -0.45, 0.45); if (Number.isFinite(s.truck[p + 'StickerScale'])) out.truck[p + 'StickerScale'] = clamp(s.truck[p + 'StickerScale'], 0.2, 2); }
-      if (typeof s.truck.name === 'string') out.truck.name = s.truck.name.slice(0, 8);
-      for (const k of ITEM_KEYS) if (typeof s.truck[k] === 'string') out.truck[k] = s.truck[k];
-      for (const k of GRAD_KEYS) if (GRADS.some((g) => g[0] === s.truck[k])) out.truck[k] = s.truck[k];
-      for (const k of Object.keys(CST_DEFAULTS)) if (/^#[0-9a-f]{6}$/i.test(s.truck[k])) out.truck[k] = s.truck[k];
-      for (const p of TEXT_PLACES.map((q) => q[0] + 'Text')) {
-        if (typeof s.truck[p + 'Str'] === 'string') out.truck[p + 'Str'] = s.truck[p + 'Str'].slice(0, 16);
-        for (const [k, L] of [['Font', FONTS], ['Grad', TEXT_GRADS], ['Fx', FX]]) if (L.some((g) => g[0] === s.truck[p + k])) out.truck[p + k] = s.truck[p + k];
-        if (['on', 'off'].includes(s.truck[p + 'Italic'])) out.truck[p + 'Italic'] = s.truck[p + 'Italic'];
-        for (const [k, [a, b]] of Object.entries(TEXT_NUM)) if (Number.isFinite(s.truck[p + k])) out.truck[p + k] = clamp(s.truck[p + k], a, b);
-      }
-      for (const k of ['cabDecalData', 'trailerDecalData']) if (typeof s.truck[k] === 'string' && s.truck[k].startsWith('data:image/')) out.truck[k] = s.truck[k];
-      for (const k of ['cabDecalX','cabDecalY','trailerDecalX','trailerDecalY']) if (Number.isFinite(s.truck[k])) out.truck[k] = clamp(s.truck[k], -0.45, 0.45);
-      for (const k of ['cabDecalScale','trailerDecalScale']) if (Number.isFinite(s.truck[k])) out.truck[k] = clamp(s.truck[k], 0.08, 0.9);
-      for (const k of ['cabDecalRotation','trailerDecalRotation']) if (Number.isFinite(s.truck[k])) out.truck[k] = clamp(s.truck[k], -180, 180);
-    }
+    if (s.truck && typeof s.truck === 'object') out.truck = sanitizeTruck(s.truck);
     if (s.settings && typeof s.settings === 'object') {
       if (['day', 'dusk', 'night', 'dawn', 'auto'].includes(s.settings.time)) out.settings.time = s.settings.time;
       if (['clear', 'overcast', 'rain', 'heavy', 'storm', 'fog', 'snow'].includes(s.settings.weather)) out.settings.weather = s.settings.weather;
@@ -267,6 +274,7 @@ function loadSave() {
       if (['low', 'normal', 'high'].includes(s.settings.steer)) out.settings.steer = s.settings.steer;
       for (const k of ['shake', 'autoLights', 'air', 'fold', 'ar', 'revAssist']) if (typeof s.settings[k] === 'boolean') out.settings[k] = s.settings[k];
       if (['few', 'normal', 'many'].includes(s.settings.traffic)) out.settings.traffic = s.settings.traffic;
+      if (typeof s.settings.nick === 'string') out.settings.nick = cleanNick(s.settings.nick);
       if (Number.isFinite(s.settings.volume)) out.settings.volume = clamp(s.settings.volume, 0, 1);
       for (const k of ['post', 'mirrors', 'fps']) if (typeof s.settings[k] === 'boolean') out.settings[k] = s.settings[k];
     }
@@ -799,7 +807,7 @@ let toastTimer = 0;
 function toast(msg, ms = 2200) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms); }
 function popup(msg) { const p = $('#popup'); p.textContent = msg; p.classList.remove('show'); void p.offsetWidth; p.classList.add('show'); }
 function updateCoins() { const t = save.testBak ? '測試 ∞' : save.coins; $('#coinNum').textContent = t; $('#gCoins').textContent = t; }
-function honk() { Snd.init(); if (S.hornT > 0) return; S.hornT = 0.4; Snd.horn(save.truck.horn); }
+function honk() { Snd.init(); if (S.hornT > 0) return; S.hornT = 0.4; Snd.horn(save.truck.horn); net.sendEvent('horn'); }
 // v40：L 依序：關 → 近燈 → 遠燈 → 關
 function toggleLights() {
   if (!S.lights) { S.lights = true; S.highBeam = false; } else if (!S.highBeam) S.highBeam = true; else { S.lights = false; S.highBeam = false; }
@@ -856,9 +864,9 @@ function switchCam() { S.followFleetId = null; S.cam = CAM_ORDER[(CAM_ORDER.inde
 // v42：自己的車庫據點：回廠時回到最近的車庫；停在車庫裝卸區半價加油修車
 const GARAGE_PRICE = 12000;
 function garagePose(i) { const P = depotTrailerPose(i); return { x: P.x + Math.sin(P.h) * 9, z: P.z + Math.cos(P.h) * 9, h: P.h }; }
-function resetTruck() {
+function resetTruck(home) {
   let sp = SPAWN, name = '改裝廠';
-  if ((save.garages || []).length) { let best = null, bd = 1e9; for (const i of save.garages) { const p = garagePose(i), d = Math.hypot(p.x - S.x, p.z - S.z); if (d < bd) { bd = d; best = { ...p, i }; } } if (best) { sp = { x: best.x, z: best.z, heading: best.h }; name = DEPOTS[best.i].name + ' 車庫'; } }
+  if (home !== 'home' && (save.garages || []).length) { let best = null, bd = 1e9; for (const i of save.garages) { const p = garagePose(i), d = Math.hypot(p.x - S.x, p.z - S.z); if (d < bd) { bd = d; best = { ...p, i }; } } if (best) { sp = { x: best.x, z: best.z, heading: best.h }; name = DEPOTS[best.i].name + ' 車庫'; } }
   Object.assign(S, { x: sp.x, z: sp.z, heading: sp.heading, trailerHeading: sp.heading, v: 0, steer: 0, gear: 1, revSel: false, y: 0, yA: 0, grade: 0, tunNear: false, tollSide: null, tollPaid: false, roll: 0, rollV: 0, rollover: false, rolloverWarned: false, tipT: 0, tipSide: 1 });
   S.y = groundAt(S.x, S.z); placeRig(); toast(`🔄 回到${name}`, 1200);
 }
@@ -903,28 +911,32 @@ const rainyW = (w) => w === 'rain' || w === 'heavy' || w === 'storm';
 const DAY_CYCLE = [['day', 300], ['day>dusk', 30], ['dusk', 30], ['dusk>night', 30], ['night', 240], ['night>dawn', 30], ['dawn', 30], ['dawn>day', 30]]; // v37：早上是日出（東邊、粉橘色）
 const DAY_LEN = DAY_CYCLE.reduce((a, b) => a + b[1], 0);
 let dayT = 0, dayKey = '', dayMixT = 0;
+// v68：加入別人的房間時，時間天氣跟房主一樣（不會改到自己的設定）
+let netEnv = null;
+const envOf = (k) => (netEnv ? netEnv[k] : save.settings[k]);
+const envLocked = () => { if (netEnv) toast('一起玩時，時間和天氣由房主決定', 1600); return !!netEnv; };
 function dayPhase() {
   let t = dayT % DAY_LEN;
   for (const [k, len] of DAY_CYCLE) { if (t < len) return { k, f: t / len }; t -= len; }
   return { k: 'day', f: 0 };
 }
 function updateDayCycle(dt) {
-  if (save.settings.time !== 'auto' || inGarage() || S.mode === 'title') return;
+  if (envOf('time') !== 'auto' || inGarage() || S.mode === 'title') return;
   dayT += dt; dayMixT -= dt;
   const ph = dayPhase();
   if (ph.k.includes('>')) {
     if (dayMixT > 0) return; dayMixT = 0.5; // 過渡中每半秒更新一次光線
     const [a, b] = ph.k.split('>'), k = ph.f;
-    const st = env.apply(k < 0.5 ? a : b, save.settings.weather, env.mixTimes(a, b, k * k * (3 - 2 * k)), false);
+    const st = env.apply(k < 0.5 ? a : b, envOf('weather'), env.mixTimes(a, b, k * k * (3 - 2 * k)), false);
     setNight(st.night); dayKey = ph.k; return;
   }
   if (dayKey !== ph.k) { dayKey = ph.k; applyEnv(); }
 }
-function effectiveTime() { if (S.mode === 'title') return 'day'; if (LOWQ && inGarage()) return 'day'; /* 手機改裝廠固定白天光，晚上才不會黑 */ if (save.settings.time !== 'auto') return save.settings.time; const k = dayPhase().k; return k.includes('>') ? k.split('>')[1] : k; }
+function effectiveTime() { if (S.mode === 'title') return 'day'; if (LOWQ && inGarage()) return 'day'; /* 手機改裝廠固定白天光，晚上才不會黑 */ if (envOf('time') !== 'auto') return envOf('time'); const k = dayPhase().k; return k.includes('>') ? k.split('>')[1] : k; }
 function applyEnv() {
-  const st = env.apply(effectiveTime(), S.mode === 'title' || (LOWQ && inGarage()) ? 'clear' : save.settings.weather); // v50：開始畫面固定黃昏晴天，開車才用玩家的設定
+  const st = env.apply(effectiveTime(), S.mode === 'title' || (LOWQ && inGarage()) ? 'clear' : envOf('weather')); // v50：開始畫面固定黃昏晴天，開車才用玩家的設定
   setNight(st.night); setWet(st.wet); setSnow(st.snow ? 1 : 0);
-  const wx = S.mode === 'title' ? 'clear' : save.settings.weather;
+  const wx = S.mode === 'title' ? 'clear' : envOf('weather');
   if (S.mode === 'title') S.lights = true; // 主選單大燈亮著（展示間不投光）
   else if (!S.lightsManual && save.settings.autoLights !== false) S.lights = st.night > 0.3 || !['clear', 'overcast'].includes(wx);
   else if (!S.lightsManual) S.lights = false;
@@ -932,6 +944,7 @@ function applyEnv() {
   refreshButtons();
 }
 function cycleEnv(kind) {
+  if (envLocked()) return;
   const list = kind === 'time' ? ['dawn', 'day', 'dusk', 'night', 'auto'] : ['clear', 'overcast', 'rain', 'heavy', 'storm', 'fog', 'snow'];
   save.settings[kind] = list[(list.indexOf(save.settings[kind]) + 1) % list.length];
   S.lightsManual = false; persist(); applyEnv(); renderEnvPanel();
@@ -948,6 +961,7 @@ $('#envBody').addEventListener('click', (e) => {
   const o = e.target.closest('.opt'); if (!o) return;
   const { kind, id } = o.dataset;
   if (kind === 'quality' || kind === 'traffic') { if (save.settings[kind] !== id) { save.settings[kind] = id; persist(); location.reload(); } return; }
+  if (envLocked()) return;
   save.settings[kind] = id; S.lightsManual = false; persist(); applyEnv(); renderEnvPanel();
 });
 $('#envClose').onclick = () => $('#envPanel').classList.add('hidden');
@@ -1989,9 +2003,88 @@ function updateHud(dt) {
     if (ci && ci !== lastCi) { lastCi = ci; $('#ciSpd').textContent = Math.round(dash.kmh); $('#ciGear').textContent = dash.gear; $('#ciLim').textContent = dash.speedLimit; }
   } else drawDash(clusterCv, dash);
   updateRouteArrows();
-  drawMinimap(mapCv, { navText: S.mission ? S.navText : '', x: S.x, z: S.z, heading: S.heading, route: S.route, target: m ? missionTarget() : null, time: S.time, night: env.state.night > 0.5, cars: traffic.positions(), incidents: traffic.incidents(), selectedFleet: S.followFleetId ? traffic.fleetObject(S.followFleetId)?.position : null });
+  drawMinimap(mapCv, { navText: S.mission ? S.navText : '', x: S.x, z: S.z, heading: S.heading, route: S.route, target: m ? missionTarget() : null, time: S.time, night: env.state.night > 0.5, cars: traffic.positions(), players: netDots(), incidents: traffic.incidents(), selectedFleet: S.followFleetId ? traffic.fleetObject(S.followFleetId)?.position : null });
 }
 
+// ================= v68：一起玩（房號連線） =================
+let netSanitize = (c) => { const t = sanitizeTruck(c, false); for (const k of ITEM_KEYS) if (!itemOf(k, t[k])) t[k] = DEFAULT_TRUCK[k]; return t; };
+const netCfg = () => { const t = { ...save.truck }; delete t.cabDecalData; delete t.trailerDecalData; for (const k of Object.keys(t)) if (t[k] === DEFAULT_TRUCK[k]) delete t[k]; return t; }; // 只傳跟原廠不一樣的
+const r3 = (v) => Math.round(v * 1000) / 1000;
+const remotes = createRemotes(scene);
+const net = createNet({
+  getNick: () => save.settings.nick || '', sanitize: netSanitize,
+  getInfo: () => ({ c: netCfg(), t: curTrailer(), l: !!(S.mission && S.mission.stage === 'deliver') }),
+  getState: () => {
+    let f = 0; const on = (k, v) => { if (v) f |= FLAG[k]; };
+    on('lights', S.lights); on('high', S.highBeam); on('brake', input.down && S.gear > 0); on('indL', S.ind === 'L' || S.ind === 'H'); on('indR', S.ind === 'R' || S.ind === 'H'); on('rev', S.gear < 0); on('coupled', S.coupled); on('away', S.mode !== 'drive'); on('roll', S.rollover);
+    return [r3(S.x), r3(S.y), r3(S.z), r3(S.heading), r3(S.trailerHeading), r3(S.v), r3(S.steer), r3(S.grade), r3(S.yA), r3(S.roll), f];
+  },
+  getEnv: () => ({ t: r3(S.time), d: r3(dayT), time: save.settings.time, weather: save.settings.weather }),
+  onEnv: (e) => {
+    if (!e) { netEnv = null; S.lightsManual = false; applyEnv(); return; }
+    if (typeof e !== 'object' || !['dawn', 'day', 'dusk', 'night', 'auto'].includes(e.time) || !Object.hasOwn(WEATHER_N, e.weather)) return;
+    const was = netEnv; netEnv = { time: e.time, weather: e.weather };
+    if (Number.isFinite(e.t) && e.t >= 0 && e.t < 1e7 && Math.abs(e.t - S.time) > 0.4) S.time = e.t; // 紅綠燈一起變
+    if (Number.isFinite(e.d) && e.d >= 0 && e.d < 1e7 && Math.abs(e.d - dayT) > 1.5) { dayT = e.d; dayMixT = 0; dayKey = ''; }
+    if (!was || was.time !== e.time || was.weather !== e.weather) { S.lightsManual = false; applyEnv(); }
+  },
+  onJoin: (p) => { remotes.add(p); if (net && net.N.status === 'on') { toast(`👋 ${p.n} 加入了`, 2000); Snd.coin(); } },
+  onLeave: (p) => { remotes.remove(p.id); if (net.N.status === 'on') toast(`${p.n} 離開了`, 1800); },
+  onInfo: (p) => remotes.info(p),
+  onEvent: (p, e, x) => { const r = remotes.list.get(p.id); if (e === 'horn') { if (S.mode === 'drive' && r && r.d < 160) Snd.horn(p.c.horn); } else { remotes.emote(p.id, EMOTES[x]); toast(`${p.n} ${EMOTES[x]}`, 1600); } },
+  onStatus: () => { netUiKey = ''; if (menuTab === 'net' && !$('#menuPanel').classList.contains('hidden') && !$('#menuPanel').contains(document.activeElement?.closest?.('input'))) renderMenu(); },
+});
+let netUiKey = '', netOpen = false, netDraft = cleanCode(new URLSearchParams(location.search).get('room'));
+const netDots = () => [...remotes.list.values()].filter((r) => r.s && !r.away).map((r) => ({ x: r.s[0], z: r.s[2], color: r.p.color, n: r.p.n }));
+const inviteUrl = () => location.origin + location.pathname + '?room=' + net.N.code;
+const emoteBtns = () => EMOTES.map((e, i) => `<button data-net="emote" data-x="${i}">${e}</button>`).join('');
+function netMenuHtml() {
+  const N = net.N, err = N.error ? `<div class="studio-note" style="color:#ff9c8f">${escapeHtml(N.error)}</div>` : '';
+  if (N.status === 'busy') return `<div class="studio-note">⏳ ${N.role === 'host' ? '正在開房間…' : `正在加入房間 ${escapeHtml(N.code)}…`}</div>${err}<button class="big-act red" data-net="leave">取消</button>`;
+  if (N.status === 'on') {
+    const me = { id: N.id, n: cleanNick(save.settings.nick) || '司機', color: PCOLORS[(N.id - 1) % PCOLORS.length] };
+    return `<div class="net-code"><small>房號</small><b>${escapeHtml(N.code)}</b></div>${err}
+      <button class="big-act gold" data-net="copy">📋 複製邀請網址（貼給朋友）</button>
+      <div class="studio-note">目前 ${N.players.size + 1}／${MAX_PLAYERS} 人</div>
+      ${[me, ...N.players.values()].map((p) => `<div class="net-row"><i style="background:${p.color}"></i><b>${escapeHtml(p.n)}</b><small>${p.id === 1 ? '房主' : ''}${p === me ? '（我）' : ''}</small></div>`).join('')}
+      <div class="net-emo">${emoteBtns()}</div>
+      ${S.mode === 'drive' ? '<button class="big-act" data-net="meet">📍 到改裝廠門口集合（沒接拖車時）</button>' : '<div class="studio-note">按「開始駕駛」就會在路上看到對方。</div>'}
+      <button class="big-act red" data-net="leave">${N.role === 'host' ? '關閉房間（大家都會離開）' : '離開房間'}</button>
+      <div class="studio-note">大家的金幣、改裝、任務各存各的。時間和天氣跟房主一樣；路上的其他車子每個人看到的不一樣；玩家的車不會互撞。</div>`;
+  }
+  return `${err}<div class="studio-note">跟朋友一起開車，最多 ${MAX_PLAYERS} 人。一個人開房間，其他人輸入房號。請用暱稱，不要用真名。</div>
+    <div class="studio-color-row single"><label>我的暱稱 <input id="netNick" class="net-in" maxlength="8" autocomplete="off" value="${escapeHtml(save.settings.nick || '')}" placeholder="最多 8 個字"></label></div>
+    <button class="big-act gold" data-net="host">🏠 開房間</button>
+    <div class="studio-color-row" style="grid-template-columns:1.4fr 1fr"><label>房號 <input id="netCode" class="net-in" maxlength="${CODE_LEN}" autocomplete="off" autocapitalize="characters" value="${escapeHtml(netDraft)}" placeholder="${CODE_LEN} 碼"></label><button class="opt sel" data-net="join">加入</button></div>
+    <div class="studio-note">⚠️ 房號只給認識的朋友：連線是兩台裝置直接互連，對方的裝置技術上查得到你的網路位址。不會有陌生人配對，也沒有打字聊天。</div>`;
+}
+function netAction(a, x) {
+  Snd.init(); Snd.click();
+  const nick = $('#netNick'); if (nick) { save.settings.nick = cleanNick(nick.value); persist(); }
+  if (a === 'host' || a === 'join') {
+    if (!save.settings.nick) { toast('先取一個暱稱', 1600); nick?.focus(); return; }
+    document.activeElement?.blur?.();
+    if (a === 'host') net.host(); else { netDraft = cleanCode($('#netCode')?.value); net.join(netDraft); }
+  } else if (a === 'leave') { net.leave(); netOpen = false; }
+  else if (a === 'copy') { const u = inviteUrl(); (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => toast('📋 邀請網址複製好了，貼給朋友', 2200), () => toast(`把房號告訴朋友：${net.N.code}`, 4000)); }
+  else if (a === 'emote') { const i = Number(x); if (EMOTES[i]) { net.sendEvent('emote', i); toast(`我 ${EMOTES[i]}`, 1200); } }
+  else if (a === 'meet') { if (S.coupled) toast('先把貨送完（或按回廠）再集合', 1800); else { resetTruck('home'); closeMenu(); } }
+  else if (a === 'toggle') netOpen = !netOpen;
+  else if (a === 'menu') { netOpen = false; openMenu('net'); }
+  netUiKey = '';
+}
+$('#netChip').onclick = () => netAction('toggle');
+$('#netPanel').addEventListener('click', (e) => { const b = e.target.closest('[data-net]'); if (b) netAction(b.dataset.net, b.dataset.x); });
+let netHudT = 0;
+function netHud(dt) {
+  netHudT -= dt; if (netHudT > 0 && netUiKey) return; netHudT = 0.5;
+  const N = net.N, on = N.status === 'on' && S.mode === 'drive';
+  const rows = on ? [...remotes.list.values()].map((r) => [r.p.n, r.p.color, r.away ? '在改裝廠' : r.s ? (r.d > 999 ? (Math.hypot(r.s[0] - S.x, r.s[2] - S.z) / 1000).toFixed(1) + ' 公里' : Math.round(Math.hypot(r.s[0] - S.x, r.s[2] - S.z)) + ' 公尺') : '連線中']) : [];
+  const key = JSON.stringify([on, netOpen, N.status, N.error, rows]); if (key === netUiKey) return; netUiKey = key;
+  $('#netChip').classList.toggle('hidden', !on); $('#netChip').textContent = `👥 ${N.players.size + 1}`;
+  $('#netPanel').classList.toggle('hidden', !on || !netOpen);
+  if (on && netOpen) $('#netPanel').innerHTML = (rows.length ? rows.map(([n, c, t]) => `<div class="net-row"><i style="background:${c}"></i><b>${escapeHtml(n)}</b><small>${t}</small></div>`).join('') : `<div class="net-row"><small>還沒有人進來，房號 ${escapeHtml(N.code)}</small></div>`) + `<div class="net-emo">${emoteBtns()}</div><button class="opt" data-net="menu">房間設定</button>`;
+}
 // ================= 主迴圈 =================
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -2101,12 +2194,12 @@ function updateSpray(dt) {
 const wsCv = document.createElement('canvas'); wsCv.id = 'windshieldDrops'; document.body.appendChild(wsCv);
 const wsCtx = wsCv.getContext('2d'); const drops = []; let wsWipe = 0;
 function drawWindshield(dt) {
-  const on = document.body.classList.contains('cab-view') && (rainyW(save.settings.weather) || save.settings.weather === 'snow') && !S.tunNear;
+  const on = document.body.classList.contains('cab-view') && (rainyW(envOf('weather')) || envOf('weather') === 'snow') && !S.tunNear;
   wsCv.style.display = on ? 'block' : 'none';
   if (!on) { drops.length = 0; return; }
   const W = window.innerWidth, H = window.innerHeight;
   if (wsCv.width !== W || wsCv.height !== H) { wsCv.width = W; wsCv.height = H; }
-  const snowy = save.settings.weather === 'snow';
+  const snowy = envOf('weather') === 'snow';
   const rate = (snowy ? 14 : 40) * (1 + Math.abs(S.v) / 15);
   for (let k = Math.floor(rate * dt + Math.random()); k > 0; k--) if (drops.length < 260) drops.push({ x: Math.random() * W, y: Math.random() * H * 0.62, r: (snowy ? 2.5 : 1.5) + Math.random() * (snowy ? 4 : 3.5), a: 0 });
   // 雨刷掃過去：從左到右刷掉
@@ -2217,6 +2310,7 @@ function frame(dt) {
   insp.update(dt); env.update(dt, focus, camera.position, !showing() && inTunnel(camera.position.x, camera.position.y, camera.position.z));
   if (showing() && env.state.envBase) scene.environmentIntensity = env.state.envBase * showL.env;
   if (LOWQ && showing()) { env.hemi.intensity = Math.max(env.hemi.intensity, 1.6); scene.environmentIntensity = Math.max(scene.environmentIntensity, 0.55); } // 手機改裝廠燈少，補一點環境光（晚上才不會黑）
+  net.tick(); remotes.update(dt, net, camera, S.mode === 'drive', modelsReady, env.state.night, S.time); netHud(dt);
   if (S.mode === 'drive') updateHud(dt);
   updateCabScreens();
   env.setCabClip(document.body.classList.contains('cab-view'));
@@ -2367,7 +2461,7 @@ $('#tCard').addEventListener('click', (e) => { const b = e.target.closest('[data
 function openMenu(tab) { menuTab = tab; renderMenu(); $('#menuPanel').classList.remove('hidden'); Snd.click(); }
 function closeMenu() { $('#menuPanel').classList.add('hidden'); renderTitleStats(); }
 function renderMenu() {
-  const tabs = [...(S.mode === 'drive' ? [['pause', '⏸ 暫停']] : []), ['career', '🎖 生涯'], ['money', '💰 財務'], ['drive', '🕹 駕駛'], ['settings', '⚙️ 設定'], ['save', '💾 存檔'], ['ach', '🏆 成就'], ['help', '🎓 說明']];
+  const tabs = [...(S.mode === 'drive' ? [['pause', '⏸ 暫停']] : []), ['net', '👥 一起玩'], ['career', '🎖 生涯'], ['money', '💰 財務'], ['drive', '🕹 駕駛'], ['settings', '⚙️ 設定'], ['save', '💾 存檔'], ['ach', '🏆 成就'], ['help', '🎓 說明']];
   if (menuTab === 'pause' && S.mode !== 'drive') menuTab = 'ach';
   let h = `<div class="mp-head"><span>選單</span><button id="mpClose">關閉</button></div><div class="mp-tabs">${tabs.map(([k, n]) => `<button data-mtab="${k}" class="${menuTab === k ? 'sel' : ''}">${n}</button>`).join('')}</div>`;
   const opt = (k, v, label) => `<button class="opt ${save.settings[k] === v ? 'sel' : ''}" data-set="${k}" data-val="${v}">${label}</button>`;
@@ -2375,10 +2469,13 @@ function renderMenu() {
     h += `<div class="studio-note">遊戲暫停中（按 Esc 繼續）</div>
       <button class="big-act gold" data-act="resume">▶ 繼續開車</button>
       <button class="big-act" data-act="jobs">📋 工作任務（接單）</button>
+      <button class="big-act" data-act="netmenu">👥 一起玩（連線）</button>
       <button class="big-act" data-act="map">🗺 世界地圖</button>
       <button class="big-act" data-act="money">💰 財務（貸款、收支帳本）</button>
       <button class="big-act" data-act="garage">🔧 改裝廠（要先停車）</button>
       <button class="big-act" data-act="title">🏠 回主選單</button>`;
+  } else if (menuTab === 'net') {
+    h += netMenuHtml();
   } else if (menuTab === 'career') {
     const L = levelOf(save.xp || 0), j = save.jobs || { done: 0, stars: 0 }, earned = (save.ledger || []).filter((e) => e.cat === '送貨').reduce((a, e) => a + e.v, 0);
     const title = L.lv >= 15 ? '傳奇運輸王' : L.lv >= 10 ? '資深老司機' : L.lv >= 6 ? '專業司機' : L.lv >= 3 ? '正式司機' : '見習司機';
@@ -2459,7 +2556,9 @@ $('#menuBody').addEventListener('click', (e) => {
     if (k === 'quality' || k === 'traffic' || k === 'post' || k === 'glb') { location.reload(); return; }
     renderMenu(); return;
   }
+  const nb = e.target.closest('[data-net]'); if (nb) { netAction(nb.dataset.net, nb.dataset.x); return; }
   const act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'netmenu') { menuTab = 'net'; renderMenu(); return; }
   if (act === 'export') {
     const blob = new Blob([JSON.stringify(save)], { type: 'application/json' }), a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = `XC卡車改裝存檔-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -2513,7 +2612,7 @@ document.querySelectorAll('[data-menu]').forEach((b) => b.addEventListener('clic
 if ($('#bMenu')) $('#bMenu').onclick = () => openMenu('ach');
 
 // ================= 開始 =================
-window.__truck = { S, get save() { return save; }, hit: () => hitTest(S.x, S.z, S.heading, S.trailerHeading), boxes, input,
+window.__truck = { S, net, remotes, get save() { return save; }, hit: () => hitTest(S.x, S.z, S.heading, S.trailerHeading), boxes, input,
   step(n = 60) { for (let i = 0; i < n; i++) frame(1 / 60); }, get post() { return post; }, get rig() { return rig; }, rebuild: (c) => rebuildRig(c || save.truck), models: MODEL_STATUS, bootModels, renderer, scene, camera, setDay(t) { dayT = t; dayKey = ''; dayMixT = 0; }, applyEnv, openGarage, closeGarage, traffic, dispatchUnit, get insp() { return insp; }, goGarageTab, nextShowLight };
 newMission();
 setTruckGLB(save.settings.glb !== false);
@@ -2577,6 +2676,7 @@ env.setIndoor(true); setWorldVisible(false); setShowLight(showL); // v59：主�
 resize();
 updateCoins();
 $('#ver').textContent = 'XC卡車改裝 ' + VERSION;
+if (netDraft) openMenu('net'); // v68：從邀請網址進來
 if (modelsReady) warmUp().then(() => { $('#startBtn').disabled = false; $('#loadMsg').textContent = ''; });
 function restoreRun() {
   const R = save.run; if (!R || S.restored) return false; S.restored = true;
@@ -2634,7 +2734,7 @@ function toggleMap(on) {
 function renderMap() {
   if (WMV.follow) { WMV.cx = S.x; WMV.cz = S.z; }
   const t = S.mission ? missionTarget() : null;
-  drawWorldMap(wmCv, { x: S.x, z: S.z, heading: S.heading, route: S.route, target: t, dpr: Math.min(2, window.devicePixelRatio || 1) }, WMV);
+  drawWorldMap(wmCv, { x: S.x, z: S.z, heading: S.heading, route: S.route, target: t, players: netDots(), dpr: Math.min(2, window.devicePixelRatio || 1) }, WMV);
   const m = S.mission;
   $('#wmInfo').textContent = m ? `${m.stage === 'pickup' ? '去載貨' : '送貨中'}：${m.cargo}　→ ${t.name}${S.route ? `（${S.route.len >= 1000 ? (S.route.len / 1000).toFixed(1) + ' 公里' : Math.round(S.route.len) + ' 公尺'}）` : ''}` : '';
 }
