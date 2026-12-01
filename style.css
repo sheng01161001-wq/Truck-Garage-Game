@@ -23,7 +23,7 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; margin-right: 3px;
 .btn-big:active { transform: translateY(2px); }
 .btn-big:disabled { background: #4a525b; color: #9aa4ae; box-shadow: none; }
 .load { margin-top: 10px; color: #8a96a3; font-size: 14px; }
-/* v38：卡車改裝王 X：深色工業風（黑、鐵灰、拉絲金屬）＋進場動畫 */
+/* v38：XC卡車改裝：深色工業風（黑、鐵灰、拉絲金屬）＋進場動畫 */
 #title { background: linear-gradient(90deg, rgba(6,7,9,.96) 0%, rgba(10,12,15,.82) 40%, rgba(10,12,15,0) 72%), repeating-linear-gradient(90deg, rgba(255,255,255,.012) 0 2px, transparent 2px 6px); }
 #title h1 { font-weight: 900; letter-spacing: 4px; background: linear-gradient(180deg, #ffffff 0%, #c9d1d9 45%, #7d8792 100%); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; filter: drop-shadow(0 4px 18px rgba(0,0,0,.7)); }
 #title h1 .x { background: linear-gradient(180deg, #ffcf6b, #ff8c00); -webkit-background-clip: text; background-clip: text; color: transparent; font-style: italic; }

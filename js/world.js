@@ -869,7 +869,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     mesh(new THREE.BoxGeometry(34, 0.4, 48), stdMat({ color: 0x3a3d40, roughness: 0.8 }), 0, 12, 0, g);
     const panel = stdMat({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 3 });
     for (const z of [-15, -5, 5, 15]) for (const x of [-7, 7]) mesh(new THREE.BoxGeometry(3, 0.1, 1.2), panel, x, 11.7, z, g, { cast: false });
-    const bt = boardTex('卡車改裝王　改裝廠', '#1d3557', '#ffffff', 1024, 160);
+    const bt = boardTex('XC卡車改裝　改裝廠', '#1d3557', '#ffffff', 1024, 160);
     mesh(new THREE.BoxGeometry(16, 2.5, 0.1), stdMat({ map: bt, emissiveMap: bt, emissive: 0xffffff, emissiveIntensity: 0.4 }), 0, 8, -23.7, g);
     const accent = stdMat({ color: 0x263746, emissive: 0x102b3d, emissiveIntensity: 0.55, metalness: 0.65, roughness: 0.35 });
     for (const x of [-16.65, 16.65]) mesh(new THREE.BoxGeometry(0.08, 9.5, 0.12), accent, x, 6, 0, g, { cast: false });

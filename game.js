@@ -1,4 +1,4 @@
-// 卡車改裝王 v31（寫實版）— 主程式：存檔、操作、重車物理、送貨任務、鏡頭、儀表、改裝車庫
+// XC卡車改裝 v31（寫實版）— 主程式：存檔、操作、重車物理、送貨任務、鏡頭、儀表、改裝車庫
 import * as THREE from 'three';
 import {
   buildWorld, boxes, DEPOTS, GAS, GARAGE_BLD, SPAWN, SHOWROOM, WORLD, surfaceAt,
@@ -29,7 +29,7 @@ import { clamp, wrapAngle } from './js/util.js';
 import { structHeights, deckBlocked } from './js/elevated.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v65';
+const VERSION = 'v66';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -2454,7 +2454,7 @@ $('#menuBody').addEventListener('click', (e) => {
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'export') {
     const blob = new Blob([JSON.stringify(save)], { type: 'application/json' }), a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = `卡車改裝王存檔-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    a.href = URL.createObjectURL(blob); a.download = `XC卡車改裝存檔-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     toast('📤 存檔已下載', 1800);
   } else if (act === 'reset') {
     if (confirm('真的要全部重新開始嗎？金幣、改裝、公司都會歸零，沒辦法復原。') && confirm('再確認一次：全部歸零？')) { localStorage.removeItem(SAVE_KEY); location.reload(); }
@@ -2496,7 +2496,7 @@ $('#menuBody').addEventListener('change', (e) => {
   const f = e.target.matches('[data-act="import"]') && e.target.files && e.target.files[0]; if (!f) return;
   f.text().then((txt) => {
     let data = null; try { data = JSON.parse(txt); } catch (_) { /* 不是存檔 */ }
-    if (!data || typeof data !== 'object' || !Number.isFinite(data.coins)) { toast('這個檔案不是卡車改裝王的存檔', 2200); return; }
+    if (!data || typeof data !== 'object' || !Number.isFinite(data.coins)) { toast('這個檔案不是XC卡車改裝的存檔', 2200); return; }
     if (!confirm('匯入後會取代現在的進度，確定嗎？')) return;
     localStorage.setItem(SAVE_KEY, JSON.stringify(data)); location.reload(); // 重新載入時 loadSave 會檢查每個欄位
   });
@@ -2568,7 +2568,7 @@ applyEnv();
 env.setIndoor(true); setWorldVisible(false); setShowLight(showL); // v59：主選單在展示間
 resize();
 updateCoins();
-$('#ver').textContent = '卡車改裝王 X ' + VERSION;
+$('#ver').textContent = 'XC卡車改裝 ' + VERSION;
 if (modelsReady) warmUp().then(() => { $('#startBtn').disabled = false; $('#loadMsg').textContent = ''; });
 function restoreRun() {
   const R = save.run; if (!R || S.restored) return false; S.restored = true;

@@ -1,4 +1,4 @@
-# 卡車改裝王：用 Blender 建寫實歐式平頭聯結車，並算出橫向模式用的分層 PNG
+# XC卡車改裝：用 Blender 建寫實歐式平頭聯結車，並算出橫向模式用的分層 PNG
 # 用法（背景執行，不用開 Blender 視窗）：
 #   blender -b --factory-startup --python tools/blender/build_truck.py -- <輸出資料夾> [品質: draft|final]
 # 輸出：
