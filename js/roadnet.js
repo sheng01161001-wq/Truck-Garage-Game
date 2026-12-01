@@ -160,4 +160,17 @@ export function netRoute(from, to) {
   out.push({ x: to.x, z: to.z });
   return out;
 }
+// v72：最近的路（脫困用）：從最近的點開始，前後找一串可以停車的位置
+export function roadSpots(p, heading) {
+  if (!NET) NET = build();
+  const A = attach(NET, p, true); if (!A) return [];
+  const P = A.e.poly, out = [], len = A.e.len;
+  const at = (s) => { let acc = 0; for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1e-6; if (acc + l >= s || i === P.length - 2) { const t = Math.max(0, Math.min(1, (s - acc) / l)); return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, h: Math.atan2(b.x - a.x, b.z - a.z) }; } acc += l; } };
+  for (const d of [0, 8, -8, 16, -16, 26, -26, 38, -38, 52, -52, 70, -70]) {
+    const s = A.along + d; if (s < 0 || s > len) continue;
+    const q = at(s); if (!A.e.oneWay && Math.cos(q.h - heading) < 0) q.h += Math.PI;
+    for (const off of A.e.oneWay ? [0, 1.8, -1.8] : [3.4, 5.2, 1.8]) out.push({ x: q.x - Math.cos(q.h) * off, z: q.z + Math.sin(q.h) * off, h: q.h });
+  }
+  return out;
+}
 export function netForTest() { if (!NET) NET = build(); return NET; }

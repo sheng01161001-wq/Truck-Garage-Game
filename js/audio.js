@@ -19,7 +19,7 @@ export const Snd = {
   ctx: null, muted: false,
   init() {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); // iPhone 被打斷時是 interrupted
       // 瀏覽器不讓網頁自己開始放音樂：玩家按任何按鈕時再試一次
       if (this.musicEl && this.musicEl.paused && this.musicOn !== false) this.musicEl.play().catch(() => {});
       return;
@@ -123,8 +123,10 @@ export const Snd = {
 
   // 每一幀更新：rpm、油門、速度、路面、雨、引擎有沒有發動、在車內
   update({ rpm, throttle, speed, surface, rain, running, inside, retard = false, storm = false }) {
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime, k = 0.06;
+    // v72：聲音被系統暫停（切 App、接電話、沒開聲音）時不要一直下指令：時間停住、指令只會越堆越多，最後整個遊戲卡死
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+    const now = performance.now(), gap = now - (this.lastUp || 0); if (gap < 50) return; this.lastUp = now; // 一秒 20 次就夠了
+    const t = this.ctx.currentTime, k = 0.06, sk = Math.min(1, gap / 1000);
     const cyc = rpm / 120, fire = cyc * 6; // 一個循環的頻率、點火頻率（6 缸）
     this.oOff.frequency.setTargetAtTime(cyc, t, k); this.oOn.frequency.setTargetAtTime(cyc, t, k);
     this.knockLFO.frequency.setTargetAtTime(fire, t, k);
@@ -152,7 +154,7 @@ export const Snd = {
     this.jakeG.gain.setTargetAtTime(running && retard && throttle < 0.05 && rpm > 1100 ? 0.035 * Math.min(1, (rpm - 1100) / 500) * (inside ? 0.6 : 1) : 0, t, 0.08);
     // 渦輪：慢慢轉起來（真實的渦輪遲滯）
     const want = Math.max(0, (rpm - 900) / 1100) * throttle;
-    this.spool += (want - this.spool) * (want > this.spool ? 0.04 : 0.1);
+    this.spool += (want - this.spool) * (1 - Math.pow(want > this.spool ? 0.96 : 0.9, sk * 120));
     const boost = this.spool;
     this.turbo.frequency.setTargetAtTime(2200 + boost * 3800 + rpm * 0.6, t, 0.2);
     this.turboG.gain.setTargetAtTime(running ? boost * (inside ? 0.004 : 0.008) : 0, t, 0.25);
@@ -167,14 +169,14 @@ export const Snd = {
   },
 
   burst(dur, type, freq, vol, when = 0, q = 0.7) {
-    if (!this.ctx) return;
+    if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime + when, s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
     s.buffer = this.noiseBuf; f.type = type; f.frequency.value = freq; f.Q.value = q;
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     s.connect(f); f.connect(g); g.connect(this.master); s.start(t, Math.random()); s.stop(t + dur + 0.05);
   },
   tone(freq, dur, type = 'square', vol = 0.15, when = 0, slideTo = null, filter = null) {
-    if (!this.ctx) return;
+    if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime + when, o = this.ctx.createOscillator(), g = this.ctx.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, t);
     if (slideTo) o.frequency.linearRampToValueAtTime(slideTo, t + dur);

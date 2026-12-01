@@ -224,6 +224,16 @@ export function terrainHeight(x, z) {
 const RECTS = []; // 用道路座標 (s, o) 表示的長方形
 export const GATES = [];
 function wallHalf(s) { return inTunnelS(s) ? 7.0 : halfWOf(s) + 0.9; }
+// v72：卡進去多深（<=0＝沒碰到），用來把車推開、沿著護欄滑
+export function hwPen(x, z, r) {
+  const q = hwProject(x, z); let pen = Math.max(-6 - q.s, q.s - (LEN - 1.5 - r), Math.abs(q.o) + r - wallHalf(q.s));
+  for (const b of RECTS) {
+    if (b.gate && b.gate.open > 0.6) continue;
+    const cs = clamp(q.s, b.s0, b.s1), co = clamp(q.o, b.o0, b.o1), d = Math.hypot(q.s - cs, q.o - co);
+    pen = Math.max(pen, d > 0 ? r - d : r + Math.min(q.s - b.s0, b.s1 - q.s, q.o - b.o0, b.o1 - q.o));
+  }
+  return pen;
+}
 export function hwBlocked(x, z, r) {
   const q = hwProject(x, z);
   if (q.s < -6 || q.s > LEN - 1.5 - r) return true;
