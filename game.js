@@ -24,9 +24,10 @@ import { createTraffic } from './js/traffic.js';
 import { Snd } from './js/audio.js';
 import { drawCluster, drawDash, drawMinimap, computeRoute, drawWorldMap, mapBounds } from './js/hud.js';
 import { clamp, wrapAngle } from './js/util.js';
+import { structHeights, deckBlocked } from './js/elevated.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v61';
+const VERSION = 'v62';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -131,9 +132,9 @@ const CATALOG = {
   ] },
   // v37：引擎、變速箱（真的會影響開車）
   engine: { title: '引擎', items: [
-    { id: 'e450', name: '原廠 450 匹', icon: '⚙️', price: 0 },
-    { id: 'e550', name: '強化 550 匹（爬坡有力）', icon: '🔥', price: 900 },
-    { id: 'e650', name: '旗艦 650 匹（最快、最有力）', icon: '🚀', price: 2200 },
+    { id: 'e450', name: '原廠 750 匹', icon: '⚙️', price: 0 },
+    { id: 'e550', name: '強化 900 匹（爬坡有力）', icon: '🔥', price: 900 },
+    { id: 'e650', name: '旗艦 1050 匹（最快、最有力）', icon: '🚀', price: 2200 },
   ] },
   gbx: { title: '變速箱', items: [
     { id: 'g12', name: '12 速', icon: '🕹️', price: 0 },
@@ -1110,9 +1111,9 @@ $('#gBody').addEventListener('click',e=>{const b=e.target.closest('[data-art-rem
 
 // v38：買新卡車（整台含零件）、賣掉買來的車
 const NEW_TRUCKS = [
-  { id: 'city', icon: '🚚', name: '城市配送型', price: 9000, desc: '美式長鼻、550 匹、全天候輪胎，市區好開', cfg: { cabStyle: 'us', engine: 'e550', tires: 'allweather', cabColor: '#f5f5f5', bumper: 'chromeb', name: '城市配送' } },
-  { id: 'long', icon: '🚛', name: '長途旗艦型', price: 22000, desc: '歐式平頭、650 匹、14 速、氣壓懸吊、導流罩，國道長途最舒服', cfg: { cabStyle: 'euro', engine: 'e650', gbx: 'g14', suspension: 'air', spoiler: 'on', skirts: 'on', cabColor: '#1a237e', sidelights: 'white', name: '長途旗艦' } },
-  { id: 'heavy', icon: '🏗️', name: '重載工程型', price: 18000, desc: '歐式平頭、650 匹、陶瓷煞車、加高底盤、鐵牛欄，重貨山路專用', cfg: { cabStyle: 'euro', engine: 'e650', brakes: 'ceramic', chassis: 'lift', bumper: 'bull', stacks: 'on', cabColor: '#f9a825', name: '重載工程' } },
+  { id: 'city', icon: '🚚', name: '城市配送型', price: 9000, desc: '美式長鼻、900 匹、全天候輪胎，市區好開', cfg: { cabStyle: 'us', engine: 'e550', tires: 'allweather', cabColor: '#f5f5f5', bumper: 'chromeb', name: '城市配送' } },
+  { id: 'long', icon: '🚛', name: '長途旗艦型', price: 22000, desc: '歐式平頭、1050 匹、14 速、氣壓懸吊、導流罩，國道長途最舒服', cfg: { cabStyle: 'euro', engine: 'e650', gbx: 'g14', suspension: 'air', spoiler: 'on', skirts: 'on', cabColor: '#1a237e', sidelights: 'white', name: '長途旗艦' } },
+  { id: 'heavy', icon: '🏗️', name: '重載工程型', price: 18000, desc: '歐式平頭、1050 匹、陶瓷煞車、加高底盤、鐵牛欄，重貨山路專用', cfg: { cabStyle: 'euro', engine: 'e650', brakes: 'ceramic', chassis: 'lift', bumper: 'bull', stacks: 'on', cabColor: '#f9a825', name: '重載工程' } },
 ];
 function buyNewTruck(id) {
   const t = NEW_TRUCKS.find((x) => x.id === id); if (!t) return;
@@ -1333,8 +1334,8 @@ insp = createInspector({ S, SHOWROOM, scene, camera, canvas, $, getRig: () => ri
 // ================= 重車物理 =================
 const GEARS12 = [14.9, 11.7, 9.1, 7.1, 5.6, 4.4, 3.4, 2.7, 2.1, 1.6, 1.28, 1.0], GEARS14 = [...GEARS12, 0.86, 0.74], FINAL = 2.1, EFF = 0.88, RW = 0.53, R_GEAR = 13;
 let GEARS = GEARS12; // v37：14 速多兩個超速檔
-const PULL = 3; // v61：整體動力倍率（使用者要開快一點；終傳比 2.85→2.1，最高檔才跑得到 160）
-const ENGINE_MUL = { e450: 1, e550: 1.18, e650: 1.36 };
+const PULL = 5; // v62：整體動力倍率（v61 是 3）（使用者要開快一點；終傳比 2.85→2.1，最高檔才跑得到 160）
+const ENGINE_MUL = { e450: 1, e550: 1.2, e650: 1.4 };
 let L = 3.8; const LT = 10.7, VMAX = 45; // v61：最高約 160 公里 // v45：L＝軸距，換成寫實模型時用模型的軸距
 function torque(rpm) {
   if (rpm < 1000) return 1700 + (rpm - 600) * 2;
@@ -1351,6 +1352,8 @@ function rigPoints(x, z, h, th) {
     { x: x - tx * 6, z: z - tz * 6, r: 1.45 }, { x: x - tx * 11.8, z: z - tz * 11.8, r: 1.4 },
   ];
 }
+// v62：車子有沒有卡進低矮的橋面／斜坡底下（拖車用拖車後輪的高度）
+function underDeck(x, z, h, th) { return rigPoints(x, z, h, th).some((p, k) => inCity(p.x, p.z) && deckBlocked(p.x, p.z, k > 1 ? Math.max(S.y, S.yA) : S.y)); }
 function hitTest(x, z, h, th) {
   const cars = traffic.circles(), up = S.y > 2.5; // 在高架橋上：不會撞到橋下的車和東西
   const rp = rigPoints(x, z, h, th);
@@ -1358,7 +1361,7 @@ function hitTest(x, z, h, th) {
     const p = rp[k];
     const out = Math.abs(p.x) > WORLD - p.r || Math.abs(p.z) > WORLD - p.r;
     if ((out || !inCity(p.x, p.z)) && hwBlocked(p.x, p.z, p.r)) return { wall: true }; // 城外只能走國道（市區邊緣外那一圈也一樣）
-    if (k < 3 && !out && inCity(p.x, p.z) && Math.abs(groundAt(p.x, p.z, S.y) - S.y) > 2.5) return { wall: true }; // 橋邊有護欄，不會掉下去（拖車尾巴轉彎時會稍微超出橋面，不算）
+    if (k < 3 && !out && inCity(p.x, p.z) && Math.abs(groundAt(p.x, p.z, S.y) - S.y) > (S.y > 1 ? 1 : 2.5)) return { wall: true }; // 橋邊有護欄，不會掉下去（拖車尾巴轉彎時會稍微超出橋面，不算）
     if (!out && !up) for (const b of boxes) {
       if (b.top !== undefined && S.y > b.top - 2.5) continue; // 橋墩：開在橋面上的車不會撞到下面的橋墩
       const cx = clamp(p.x, b.minx, b.maxx), cz = clamp(p.z, b.minz, b.maxz);
@@ -1441,7 +1444,7 @@ function drive(dt) {
   else if (save.settings.gearbox === 'manual' && !rev && S.rpm < 800 && accelPedal > 0.3 && S.gear > 1 && Math.abs(S.v) > 0.5) S.hint = '轉速太低沒力氣，按 Ctrl（－）降檔';
   if (S.shiftT <= 0 && accelPedal > 0 && !S.handbrake && !springBrake && !wrongWay) {
     F = accelPedal * PULL * torque(S.rpm) * (1 + save.company.engineLevel * 0.08) * (ENGINE_MUL[save.truck.engine] || 1) * PF.power * ratio * FINAL * EFF / RW * power;
-    F = Math.min(F, 3.8 * mass * grip); // 抓地力上限
+    F = Math.min(F, 5.4 * mass * grip); // 抓地力上限
     if (!rev && S.v > VMAX + save.company.engineLevel * 0.7) F = 0;
     if (rev && S.v < (S.coupled && save.settings.revAssist !== false ? -2.6 : -4)) F = 0; // 輔助時倒慢一點比較好控制
     if (rev) F = -F;
@@ -1505,7 +1508,8 @@ function drive(dt) {
   if (Math.abs(rel) > 1.35) S.trailerHeading = S.heading - Math.sign(rel) * 1.35;
   if (rev && Math.abs(rel) > 0.95 && !S.hint) S.hint = assist ? '↩ 拖車折太彎了：放開方向，會自動拉直' : '↩ 拖車折太彎了：先往前開一點拉直再倒';
 
-  const hit = hitTest(S.x, S.z, S.heading, S.trailerHeading);
+  let hit = hitTest(S.x, S.z, S.heading, S.trailerHeading);
+  if (!hit && underDeck(S.x, S.z, S.heading, S.trailerHeading) && !underDeck(px, pz, ph, pth)) hit = { wall: true }; // 本來就卡在裡面的（舊存檔）放它出來
   if (hit) {
     S.x = px; S.z = pz; S.heading = ph; S.trailerHeading = pth;
     const impact = Math.abs(S.v);
@@ -1655,7 +1659,7 @@ function restService(dt, stopped) {
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 let camInit = false;
 // v39：鏡頭防穿牆：從看的點往鏡頭走，碰到建築就停在建築前面；也不鑽到地面下
-const _cv = new THREE.Vector3(); let camBoxes = null;
+const _decks = [], _cv = new THREE.Vector3(); let camBoxes = null;
 function camAntiClip(look, want) {
   if (!camBoxes) camBoxes = boxes.filter((b) => b.top === undefined && (b.maxx - b.minx) * (b.maxz - b.minz) > 30); // 只看建築（路燈、樹這種小東西不擋鏡頭）
   const N = 14; let lastOk = 0;
@@ -1668,6 +1672,11 @@ function camAntiClip(look, want) {
     if (hit) break; lastOk = t;
   }
   if (lastOk < 1) want.lerpVectors(look, want, Math.max(0.12, lastOk));
+  // v62：在橋底下時鏡頭也留在橋底下，不會被橋面擋住
+  if (S.mode === 'drive' && inCity(S.x, S.z)) for (let i = 1; i <= 6; i++) {
+    const t = i / 6; _cv.lerpVectors(look, want, t);
+    for (const k of structHeights(_cv.x, _cv.z, _decks)) if (k.y > S.y + 4.5 && _cv.y > k.y - 1.5) want.y = Math.min(want.y, look.y + (k.y - 1.5 - look.y) / t);
+  }
   if (!S.tunNear) want.y = Math.max(want.y, surfaceY(want.x, want.z) + 1.2);
 }
 function updateCamera(dt) {
@@ -2062,8 +2071,8 @@ function frame(dt) {
   updateMeta(dt);
   updateSpray(dt);
   const pts = rigPoints(S.x, S.z, S.heading, S.trailerHeading);
-  // 卡車在高架橋上時，橋下的車不用讓它（把卡車位置移到很遠的地方給車流看）
-  const tPts = S.y > 2.5 && inCity(S.x, S.z) ? pts.map((p) => ({ ...p, x: p.x + 5000 })) : pts;
+  // 卡車在高架橋上時，橋下的車不用讓它（車流會比高度）
+  const tPts = pts.map((p) => ({ ...p, y: S.y }));
   traffic.update(dt, S.time, tPts, env.state.night > 0.3);
   updateDispatchFleet(dt);
   traffic.updateFleet(save.company.fleetUnits, dt, S.time, save.company.name);

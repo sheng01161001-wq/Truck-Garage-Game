@@ -1,6 +1,6 @@
 // 導航用的路網：地面格子道路＋高架橋／匝道／環道（v22）
 // 高架橋下的路口：地面的路可以轉彎，但高架上的車不能直接轉下去（要走匝道）。
-// 高架橋頭：從地面直直開過去會自動上橋，所以「橋頭往橋下那段地面路」只能從橋下往外開（單行）。
+// 高架橋頭：從地面直直開過去會自動上橋，橋頭往橋下那段地面路不通（v62 斜坡底下封起來）。
 import { ROADS } from './world.js';
 import { STRUCTS, structHeights } from './elevated.js';
 import { CITY_SIZE } from './highway.js';
@@ -67,10 +67,8 @@ function build() {
       const A = list[i], B = list[i + 1], pa = xy(A.s), pb = xy(B.s);
       const a = node(gkey(pa.x, pa.z), pa.x, pa.z), b = node(gkey(pb.x, pb.z), pb.x, pb.z);
       const noAB = A.ban > 0, noBA = B.ban < 0;
-      if (noAB && noBA) continue;
-      if (noAB) addEdge(b, a, [pb, pa], 'g', true);
-      else if (noBA) addEdge(a, b, [pa, pb], 'g', true);
-      else addEdge(a, b, [pa, pb], 'g');
+      if (noAB || noBA) continue; // v62：斜坡底下封起來了，地面不通
+      addEdge(a, b, [pa, pb], 'g');
     }
   }
   // 3. 結構：在端點和「別的匝道接進來的地方」切開

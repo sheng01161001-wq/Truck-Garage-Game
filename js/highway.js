@@ -124,13 +124,6 @@ export function speedLimitAt(x, z, y = 0) {
   if (q.s < LEN - PAD_LEN) return 40; // 髮夾彎
   return 30; // 林場
 }
-// 市區東西向高架橋：兩端緩坡、中段橋面高 8 公尺。
-export function bridgeHeightAt(x, z) {
-  if (Math.abs(z - 80) > 7.4 || x < -150 || x > 150) return null;
-  if (x < -60) return (x + 150) / 90 * 8;
-  if (x > 60) return (150 - x) / 90 * 8;
-  return 8;
-}
 // Q：東區四象限環狀交流道。南北向主線跨越 z=240 平面幹道，
 // 四條獨立三次 Bézier 匝道分別由東／西側幹道接入主線不同位置。
 function flyoverHeightAt(x, z) {
@@ -146,16 +139,15 @@ const interchangeRamp = (t, r) => {
   const endY = flyoverHeightAt(b.x, b.z) ?? 7;
   return { x, z, y: endY * sm(t) };
 };
+// v62：四條都接在橋面平的那一段（以前接在斜坡上，路面會差一截）
 const INTERCHANGE_RAMPS = [
-  { name: '東北環道', a: { x: 330, z: 234 }, c1: { x: 330, z: 180 }, c2: { x: 285, z: 145 }, b: { x: 240, z: 145 } },
-  { name: '東南環道', a: { x: 330, z: 246 }, c1: { x: 330, z: 300 }, c2: { x: 285, z: 335 }, b: { x: 240, z: 335 } },
-  { name: '西北環道', a: { x: 150, z: 234 }, c1: { x: 150, z: 180 }, c2: { x: 195, z: 175 }, b: { x: 240, z: 175 } },
-  { name: '西南環道', a: { x: 150, z: 246 }, c1: { x: 150, z: 300 }, c2: { x: 195, z: 305 }, b: { x: 240, z: 305 } },
+  { name: '東北環道', a: { x: 330, z: 234 }, c1: { x: 330, z: 208 }, c2: { x: 300, z: 190 }, b: { x: 240, z: 190 } },
+  { name: '東南環道', a: { x: 330, z: 246 }, c1: { x: 330, z: 272 }, c2: { x: 300, z: 290 }, b: { x: 240, z: 290 } },
+  { name: '西北環道', a: { x: 150, z: 234 }, c1: { x: 150, z: 208 }, c2: { x: 180, z: 190 }, b: { x: 240, z: 190 } },
+  { name: '西南環道', a: { x: 150, z: 246 }, c1: { x: 150, z: 272 }, c2: { x: 180, z: 290 }, b: { x: 240, z: 290 } },
 ];
-// 把 GPT 做的高架橋、東區高架、四條匝道登記到共用的高架資料（路面高度、導航、小地圖都用）
+// 把 東區高架、四條匝道登記到共用的高架資料（路面高度、導航、小地圖都用）
 {
-  const b = []; for (let x = -150; x <= 150.01; x += 3) b.push({ x, z: 80, y: bridgeHeightAt(x, 80) });
-  registerStruct({ id: 'cityBridge', name: '市區高架橋', kind: 'bridge', hw: 7.4, pts: b });
   const f = []; for (let z = 100; z <= 380.01; z += 3) f.push({ x: 240, z, y: flyoverHeightAt(240, z) });
   registerStruct({ id: 'eastFlyover', name: '東區高架', kind: 'bridge', hw: 7.4, pts: f });
   INTERCHANGE_RAMPS.forEach((r, k) => {
@@ -307,6 +299,7 @@ export function buildHighway(root, ctx) {
     const line = stdMat({ color: 0xf3eee2, roughness: 0.8 });
     ctx.wet(asphalt, 0.84, 0.14, new THREE.Color(0.56, 0.58, 0.62));
     // 高架主線：兩端漸升／下降，中段維持 7 公尺淨高。
+    const rampJoin = (x, z, y) => structHeights(x, z, [], 0.5).some((k) => k.st.kind === 'ramp' && Math.abs(k.y - y) < 1.3); // 匝道接進主線的地方不放護欄
     const deckRoad = (samples, width, material, rails = true) => {
       const vertices = [], indices = [];
       for (const q of samples) {
@@ -321,6 +314,8 @@ export function buildHighway(root, ctx) {
       if (rails) for (const side of [-1,1]) for (let i=0;i<samples.length-1;i+=3) {
         const q=samples[i], n=samples[Math.min(i+1,samples.length-1)], dx=n.x-q.x,dz=n.z-q.z,l=Math.hypot(dx,dz)||1,nx=-dz/l,nz=dx/l;
         const x=q.x+nx*side*(width/2-0.25), z=q.z+nz*side*(width/2-0.25);
+        if (width < 12 && Math.abs(x - 240) < 8) continue; // 匝道的護欄不要立在主線車道上
+        if (width > 12 && rampJoin(q.x + nx * side * (width / 2 + 1.5), q.z + nz * side * (width / 2 + 1.5), q.y)) continue;
         const post=new THREE.Mesh(new THREE.BoxGeometry(0.18,1.05,0.18),rail); post.position.set(x,q.y+0.52,z); root.add(post);
       }
       return m;
@@ -329,25 +324,26 @@ export function buildHighway(root, ctx) {
     for(let z=100;z<=380;z+=4) main.push({x:240,z,y:flyoverHeightAt(240,z)});
     deckRoad(main,14,asphalt);
     // 主線連續防撞護欄（兩側鋼樑）。
-    for(const side of [-1,1]) for(let i=0;i<main.length-1;i+=2){const a=main[i],b=main[Math.min(i+2,main.length-1)];const beam=new THREE.Mesh(new THREE.BoxGeometry(0.2,0.22,Math.hypot(b.z-a.z,b.x-a.x)+0.08),rail);beam.position.set(240+side*6.78,(a.y+b.y)/2+1.0,(a.z+b.z)/2);beam.rotation.x=-Math.atan2(b.y-a.y,b.z-a.z);root.add(beam);}
+    for(const side of [-1,1]) for(let i=0;i<main.length-1;i+=2){const a=main[i],b=main[Math.min(i+2,main.length-1)];if(rampJoin(240+side*8.5,a.z,a.y)||rampJoin(240+side*8.5,b.z,b.y))continue;const beam=new THREE.Mesh(new THREE.BoxGeometry(0.2,0.22,Math.hypot(b.z-a.z,b.x-a.x)+0.08),rail);beam.position.set(240+side*6.78,(a.y+b.y)/2+1.0,(a.z+b.z)/2);beam.rotation.x=-Math.atan2(b.y-a.y,b.z-a.z);root.add(beam);}
     // 主線橋墩及橫梁
-    for(const z of [150,210,270,330]) { const y=flyoverHeightAt(240,z); if(y>1.2){const h=y-0.5;PIERS.push({x:240,z,sx:1.4,sz:1.4,top:y});const pier=new THREE.Mesh(new THREE.BoxGeometry(1.4,h,1.4),concrete);pier.position.set(240,h/2,z);pier.castShadow=true;pier.receiveShadow=true;root.add(pier);const cap=new THREE.Mesh(new THREE.BoxGeometry(9,0.55,2.8),concrete);cap.position.set(240,y-0.35,z);root.add(cap);} }
+    for(const z of [210,270]) { const y=flyoverHeightAt(240,z); if(y>1.2){const h=y-0.5;PIERS.push({x:240,z,sx:1.4,sz:1.4,top:y});const pier=new THREE.Mesh(new THREE.BoxGeometry(1.4,h,1.4),concrete);pier.position.set(240,h/2,z);pier.castShadow=true;pier.receiveShadow=true;root.add(pier);const cap=new THREE.Mesh(new THREE.BoxGeometry(9,0.55,2.8),concrete);cap.position.set(240,y-0.35,z);root.add(cap);} }
     // 四條獨立環狀匝道：每條均有實際路面高度、護欄、中央標線及橋墩支撐。
     for (const ramp of INTERCHANGE_RAMPS) {
       const samples=[]; for(let i=0;i<=64;i++) samples.push(interchangeRamp(i/64,ramp));
       deckRoad(samples,10,asphalt);
       for(let i=0;i<samples.length;i+=5){
         const q=samples[i], prev=samples[Math.max(0,i-1)], next=samples[Math.min(samples.length-1,i+1)], dx=next.x-prev.x,dz=next.z-prev.z,n=Math.hypot(dx,dz)||1;
-        for(const side of [-1,1]){const post=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.95,0.16),rail);post.position.set(q.x-dz/n*side*4.7,q.y+0.48,q.z+dx/n*side*4.7);post.castShadow=true;root.add(post);}
+        if(Math.abs(q.x-240)<8)continue;for(const side of [-1,1]){const post=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.95,0.16),rail);post.position.set(q.x-dz/n*side*4.7,q.y+0.48,q.z+dx/n*side*4.7);post.castShadow=true;root.add(post);}
       }
       for(let i=8;i<samples.length-5;i+=12){
         const q=samples[i]; if(q.y<1.25) continue;
         PIERS.push({x:q.x,z:q.z,sx:1.15,sz:1.15,top:q.y});
         const pier=new THREE.Mesh(new THREE.BoxGeometry(1.15,Math.max(0.7,q.y-0.55),1.15),concrete);
         pier.position.set(q.x,Math.max(0.35,(q.y-0.55)/2),q.z); pier.castShadow=true; pier.receiveShadow=true; root.add(pier);
-        const cap=new THREE.Mesh(new THREE.BoxGeometry(3.2,0.38,2.1),concrete); cap.position.set(q.x,q.y-0.22,q.z); root.add(cap);
+        const cap=new THREE.Mesh(new THREE.BoxGeometry(3.2,0.38,2.1),concrete); cap.position.set(q.x,q.y-0.42,q.z); root.add(cap);
       }
       for(let i=3;i<samples.length-3;i+=5){
+        if(Math.abs(samples[i].x-240)<8)continue;
         const q=samples[i],prev=samples[i-1],next=samples[i+1],dx=next.x-prev.x,dz=next.z-prev.z,n=Math.hypot(dx,dz)||1;
         const mark=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.035,3.1),line);
         mark.position.set(q.x+dx/n*0.0,q.y+0.035,q.z); mark.rotation.y=Math.atan2(dx,dz); root.add(mark);
@@ -453,48 +449,6 @@ export function buildHighway(root, ctx) {
   };
   const padI = Math.round((LEN - PAD_LEN + 10) / DS);
   deck(0, padI, asphalt, false); deck(padI, NP - 1, padMat, true);
-
-  // ---- 市區高架橋：跨越南北向道路，含引道、橋墩、護欄與車道標線 ----
-  {
-    const bridgeZ = 80, halfW = 7, deckMat = pbrDetail(stdMat({ map: asphaltTex('highway'), bumpMap: bump, bumpScale: 0.9, roughness: 0.82 }), 'public/assets/roads/Road012A', 4, 8, 1.1);
-    ctx.wet(deckMat, 0.82, 0.16, new THREE.Color(0.56, 0.58, 0.62));
-    const concrete = stdMat({ color: 0x777d83, roughness: 0.88 });
-    const rail = stdMat({ color: 0xb9c1c8, metalness: 0.78, roughness: 0.34 });
-    const dashMat = stdMat({ color: 0xf4f1e8, roughness: 0.8 });
-    const bridgeY = (x) => x < -60 ? (x + 150) / 90 * 8 : x > 60 ? (150 - x) / 90 * 8 : 8;
-    for (let x = -148; x < 150; x += 4) {
-      const x2 = Math.min(150, x + 4), y1 = bridgeY(x), y2 = bridgeY(x2), mid = (y1 + y2) / 2;
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(x2 - x + 0.04, 0.72, halfW * 2), deckMat);
-      slab.position.set((x + x2) / 2, mid - 0.36, bridgeZ); slab.rotation.z = Math.atan2(y2 - y1, x2 - x); slab.castShadow = true; slab.receiveShadow = true; root.add(slab);
-    }
-    for (const x of [-42, 0, 42]) {
-      const h = bridgeY(x) - 0.72;
-      PIERS.push({ x, z: bridgeZ, sx: 1.4, sz: 1.4, top: bridgeY(x) });
-      const pier = new THREE.Mesh(new THREE.BoxGeometry(1.4, Math.max(0.6, h), 1.4), concrete);
-      pier.position.set(x, Math.max(0.3, h / 2), bridgeZ); pier.castShadow = true; pier.receiveShadow = true; root.add(pier);
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(9, 0.65, 2.8), concrete); cap.position.set(x, h - 0.2, bridgeZ); root.add(cap);
-    }
-    for (const side of [-1, 1]) {
-      for (let x = -148; x <= 148; x += 4) {
-        const y = bridgeY(x);
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.05, 0.18), rail); post.position.set(x, y + 0.52, bridgeZ + side * (halfW - 0.25)); root.add(post);
-      }
-      for (let x = -148; x < 148; x += 4) {
-        const x2 = x + 4, y1 = bridgeY(x), y2 = bridgeY(x2);
-        const beam = new THREE.Mesh(new THREE.BoxGeometry(4.08, 0.22, 0.22), rail);
-        beam.position.set(x + 2, (y1 + y2) / 2 + 1.05, bridgeZ + side * (halfW - 0.25));
-        beam.rotation.z = Math.atan2(y2 - y1, 4); root.add(beam);
-      }
-    }
-    for (let x = -145; x < 145; x += 12) {
-      const y = bridgeY(x + 2);
-      const mark = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.035, 0.18), dashMat); mark.position.set(x + 2, y + 0.025, bridgeZ); root.add(mark);
-    }
-    // 橋頭反光導標
-    for (const x of [-150, 150]) for (const side of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.15, 0.2), rail); post.position.set(x, 0.58, bridgeZ + side * 8.2); root.add(post);
-    }
-  }
 
   // ---- K：完整國道標線（中心虛線、兩側邊線） ----
   // 使用路線取樣點定位，標線會跟著彎道與坡度，不會像平面貼圖一樣切角。

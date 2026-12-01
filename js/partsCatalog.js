@@ -40,8 +40,8 @@ export function perf(t) {
   const fuel = 1 - (t.turbo === 'vgt' ? 0.02 : 0) - (t.intake === 'cold' ? 0.02 : 0) - (t.cooling === 'big' ? 0.01 : 0) - (t.rearWheel === 'wide' ? 0.03 : 0);
   return { power, fuel, temp: t.cooling === 'big' ? -0.1 : 0, air: t.airtank === 'alu' ? 1.4 : 1, dmg: t.frame && t.frame !== 'std' ? 0.85 : 1 };
 }
-export const HP = { e450: 450, e550: 550, e650: 650 };
+export const HP = { e450: 750, e550: 900, e650: 1050 };
 export function summary(t) {
   const p = perf(t);
-  return { hp: Math.round((HP[t.engine] || 450) * p.power), gears: t.gbx === 'g14' ? 14 : 12, axle: t.cabStyle === 'us' ? '6×4 雙後軸' : '4×2 單後軸', susp: t.suspension === 'air' ? '氣壓懸吊' : '鋼板彈簧', brake: t.brakes === 'ceramic' ? '陶瓷碟煞' : '鼓式煞車', fuel: Math.round((p.fuel - 1) * 100) };
+  return { hp: Math.round((HP[t.engine] || 750) * p.power), gears: t.gbx === 'g14' ? 14 : 12, axle: t.cabStyle === 'us' ? '6×4 雙後軸' : '4×2 單後軸', susp: t.suspension === 'air' ? '氣壓懸吊' : '鋼板彈簧', brake: t.brakes === 'ceramic' ? '陶瓷碟煞' : '鼓式煞車', fuel: Math.round((p.fuel - 1) * 100) };
 }

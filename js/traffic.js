@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { ROADS, DEPOTS, lightState, hasLight } from './world.js';
+import { bridgeAt, underBridge } from './elevated.js';
 import { rng, clamp } from './util.js';
 import { hwAt, hwProject, LEN as HW_LEN, TOLL_S, PTS as HW_PTS, CITY_SIZE, REST_FUEL, REST_REPAIR } from './highway.js';
 
@@ -267,6 +268,7 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
   function chooseTurn(c, cross) {
     const lastX = ROADS[ROADS.length - 1];
     if (c.axis === 'x' && c.line === -80 && c.dir > 0 && cross === lastX) return { straight: true }; // 最東邊的路口：直走上國道（出城只有這條路）
+    if (c.axis === 'z' ? underBridge(c.line, cross) : underBridge(cross, c.line)) return { straight: true }; // v62：橋上和橋下的車都直走
     const opts = [];
     if (ROADS.includes(cross + c.dir * 160)) opts.push({ straight: true });
     if (c.axis === 'x' && c.line === -80 && c.dir > 0 && cross >= lastX - 160) opts.push({ straight: true }, { straight: true });
@@ -303,6 +305,7 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
       if (ds > -12 && ds < 22) return false;
     }
     for (const p of rigPts) { // 玩家的卡車
+      if (Math.abs((p.y ?? 0) - c.g.position.y) > 2.5) continue;
       const lat = c.axis === 'z' ? (c.line - p.x) * c.dir : (p.z - c.line) * c.dir, ds = ((c.axis === 'z' ? p.z : p.x) - c.s) * c.dir;
       if (Math.abs(lat - off) < 3 && ds > -16 && ds < 26) return false;
     }
@@ -367,21 +370,22 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
 
   // 卡車（玩家）位置點：用來讓車子停下來、也用來算碰撞
   function obstacleAhead(c, pos, fwd, rigPts) {
-    let d = Infinity;
+    let d = Infinity; const cy = c.g.position.y;
     for (const p of rigPts) {
+      if (Math.abs((p.y ?? 0) - cy) > 2.5) continue; // 橋上橋下不用讓
       const dx = p.x - pos.x, dz = p.z - pos.z, f = dx * fwd.x + dz * fwd.z, l = Math.abs(dx * fwd.z - dz * fwd.x);
       if (f > 0 && f < 30 && l < 3.0) d = Math.min(d, f - c.len / 2 - 3.5);
     }
     for (const o of allCars()) {
       if (o === c) continue;
       const op = o.g.position, dx = op.x - pos.x, dz = op.z - pos.z, f = dx * fwd.x + dz * fwd.z, l = Math.abs(dx * fwd.z - dz * fwd.x);
-      if (f > 0 && f < 30 && l < 1.8) d = Math.min(d, f - (c.len + o.len) / 2 - 2.5);
+      if (Math.abs(op.y - cy) < 2.5 && f > 0 && f < 30 && l < 1.8) d = Math.min(d, f - (c.len + o.len) / 2 - 2.5);
     }
     // 一般車流也會把玩家公司派遣中的聯結車視為前方障礙，避免直接穿車。
     for (const item of managedFleet.values()) {
       if (!item.g.visible) continue;
       const op=item.g.position, dx=op.x-pos.x, dz=op.z-pos.z, f=dx*fwd.x+dz*fwd.z, l=Math.abs(dx*fwd.z-dz*fwd.x);
-      if(f>0&&f<34&&l<2.7)d=Math.min(d,f-(c.len+8.5)/2-2.8);
+      if(Math.abs(op.y-cy)<2.5&&f>0&&f<34&&l<2.7)d=Math.min(d,f-(c.len+8.5)/2-2.8);
     }
     return d;
   }
@@ -409,13 +413,14 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
         let dist = Infinity, redStop = false;
         if (cross !== null) {
           dist = (cross - c.s) * c.dir;
-          if (hasLight(cross, c.line) || hasLight(c.line, cross)) {
+          const over = c.axis === 'z' && underBridge(c.line, cross); // 在橋上：下面的紅綠燈不關它的事
+          if (!over && (hasLight(cross, c.line) || hasLight(c.line, cross))) {
             const st = lightState(t, c.axis);
             const stopAt = dist - 10;
             if ((st === 'r' || (st === 'y' && stopAt > 4)) && stopAt > -1) { free = Math.min(free, stopAt); redStop = true; }
           }
           if (dist < 75 && c.passed !== cross && (!c.plan || c.plan.cross !== cross)) c.plan = { cross, o: chooseTurn(c, cross) };
-          if (dist < 18) target = Math.min(target, 8);
+          if (dist < 18 && !over) target = Math.min(target, 8);
           if (dist <= 7 && c.passed !== cross && !(c.crashT > 0)) startTurn(c, cross, c.plan && c.plan.cross === cross ? c.plan.o : chooseTurn(c, cross));
         }
         if (!c.turn && !(c.crashT > 0) && c.laneCD <= 0) laneLogic(c, dist, carFree, redStop, rigPts, dt);
@@ -441,7 +446,8 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
         if (c.axis === 'x' && c.line === -80 && c.dir > 0 && c.s > CITY_SIZE) toHw.push(c); // 往東開上國道
         else if (Math.abs(c.s) > CITY_SIZE) { c.dir = -c.dir; c.s = Math.sign(c.s) * (CITY_SIZE - 1); }
       }
-      c.g.position.set(pos.x, 0, pos.z); c.g.rotation.y = h;
+      const bd = c.turn ? null : bridgeAt(c.axis, c.line, c.s); // v62：有橋的路就開上橋
+      c.g.rotation.order = 'YXZ'; c.g.position.set(pos.x, bd ? bd.y : 0, pos.z); c.g.rotation.set(bd ? -Math.atan(bd.grade * c.dir) : 0, h, 0);
     }
     // 國道上的車：往西開到市區就變回市區的車；往東開到林場前面迴轉
     const place = (c) => {
@@ -615,12 +621,14 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
     const start=cityAccess(a,out);
     if(bLumber){
       const gate={x:nearestRoad(CITY_SIZE),z:nearestRoad(-80),y:0};
-      pushPoint(out,{x:gate.x,z:start.z,y:0});pushPoint(out,gate);pushPoint(out,hwAt(0));
+      const lx=start.x===gate.x?240:start.x; // 不能從高架上直接轉去國道
+      pushPoint(out,{x:lx,z:start.z,y:0});pushPoint(out,{x:lx,z:gate.z,y:0});pushPoint(out,gate);pushPoint(out,hwAt(0));
       for(let s=24;s<=HW_LEN-8;s+=24)pushPoint(out,hwAt(s));pushPoint(out,hwAt(HW_LEN-8));
     } else {
       const endX=nearestRoad(b.bx),endZ=nearestRoad(b.bz);
       const goX=Math.abs(endX-start.x)+Math.abs(endZ-start.z);
-      const mid=goX>=0?{x:endX,z:start.z,y:0}:null;
+      let mid=goX>=0?{x:endX,z:start.z,y:0}:null;
+      if(mid&&underBridge(mid.x,mid.z))mid={x:start.x,z:endZ,y:0}; // 橋下的路口不能轉彎
       pushPoint(out,mid);pushPoint(out,{x:endX,z:endZ,y:0});
     }
     if(!bLumber){
@@ -658,9 +666,10 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
       const next=q.next, atSignal=next&&hasLight(Math.round(next.x),Math.round(next.z));
       let blocked=false;
       const vx=Math.sin(q.hd),vz=Math.cos(q.hd);
-      for(const other of allCars()) {const dx=other.g.position.x-q.x,dz=other.g.position.z-q.z,forward=dx*vx+dz*vz,lateral=Math.abs(dx*vz-dz*vx);if(forward>0&&forward<13&&lateral<3.1){blocked=true;break;}}
+      for(const other of allCars()) {const dx=other.g.position.x-q.x,dz=other.g.position.z-q.z,forward=dx*vx+dz*vz,lateral=Math.abs(dx*vz-dz*vx);if(Math.abs(other.g.position.y-item.g.position.y)<2.5&&forward>0&&forward<13&&lateral<3.1){blocked=true;break;}}
       if(!blocked){for(const [otherId,other] of managedFleet){if(otherId===u.id||!other.g.visible)continue;const dx=other.g.position.x-q.x,dz=other.g.position.z-q.z,forward=dx*vx+dz*vz,lateral=Math.abs(dx*vz-dz*vx);if(forward>0&&forward<15&&lateral<3.2){blocked=true;break;}}}
       if((blocked||(atSignal&&q.segmentT>0.82&&(()=>{const axis=Math.abs(next.x-item.route[q.segment].x)>Math.abs(next.z-item.route[q.segment].z)?'x':'z';return lightState(time,axis)==='r';})()))){u.progress=Math.max(0,u.progress-dt/Math.max(1,u.duration));q=routeAt(item.route,u.progress);}
+      q={...q}; if(Math.abs(Math.sin(q.hd))<0.1){const line=nearestRoad(q.x);if(Math.abs(q.x-line)<4&&inCityXZ(q.x,q.z))q.y=bridgeAt('z',line,q.z).y;}
       const old=item.g.rotation.y, delta=Math.atan2(Math.sin(q.hd-old),Math.cos(q.hd-old));
       item.g.position.set(q.x,q.y,q.z);item.g.rotation.set(0,old+delta*0.18,0);
     }
