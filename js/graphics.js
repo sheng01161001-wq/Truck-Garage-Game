@@ -101,6 +101,8 @@ export async function createPost(renderer, scene, camera, Q) {
     composer.addPass(gtao);
   }
   const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.35, 0.45, 1.6); // 車燈、路燈這種很亮的東西會發光
+  // v71 光暈上限：太亮的點（大燈照到很近的東西）光暈會糊成一大塊白色方塊
+  { const h = bloom.materialHighPassFilter, a = 'vec4 texel = texture2D( tDiffuse, vUv );'; if (h && h.fragmentShader.includes(a)) { h.fragmentShader = h.fragmentShader.replace(a, a + ' texel.rgb = min( texel.rgb, vec3( 7.0 ) );'); h.needsUpdate = true; } }
   composer.addPass(bloom);
   let bokeh = null;
   if (Q.dof) { // 景深：對焦在卡車，遠景稍微柔一點（駕駛座不開）

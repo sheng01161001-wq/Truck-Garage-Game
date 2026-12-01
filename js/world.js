@@ -93,6 +93,49 @@ export const SHOW_LIGHTS = [
   { n: '夜間霓虹', lamp: 0x9fc0ff, k: 20, panel: 0x4a78ff, pi: 1.4, ring: 0xff2fa0, ri: 3.2, ac: 0x18c8ff, ai: 3.4, env: 0.32 },
   { n: '聚光燈', lamp: 0xffffff, k: 46, panel: 0xffffff, pi: 1.2, ring: 0xffffff, ri: 0.9, ac: 0x202428, ai: 0.4, env: 0.4, spot: true },
 ];
+export const SHOW_THEMES = {
+  std: { floor: 0x565c62, wall: 0xffffff, dark: 0x23272b, steel: 0x4a5056, ceil: 0x3a3d40, stage: 0x202830 },
+  neon: { floor: 0x2a2140, wall: 0x3a2a5c, dark: 0x140d22, steel: 0x2c2150, ceil: 0x120c1e, stage: 0x1a1230 },
+  white: { floor: 0xd9dde1, wall: 0xffffff, dark: 0xeceff2, steel: 0xd3d8dc, ceil: 0xe6e9ec, stage: 0xc4cace },
+  race: { floor: 0x44484d, wall: 0xe9edf1, dark: 0xa3121a, steel: 0x22262a, ceil: 0x2b2e31, stage: 0x1c2024 },
+  wood: { floor: 0x8a6a48, wall: 0xb5824c, dark: 0x6b4526, steel: 0x4a2f1a, ceil: 0x6a4a2c, stage: 0x4a3320 },
+  space: { floor: 0x2a323c, wall: 0x4a5868, dark: 0x161d26, steel: 0x8592a0, ceil: 0x10151c, stage: 0x121922 },
+  gold: { floor: 0x1a1612, wall: 0x2a241a, dark: 0x0e0c0a, steel: 0xd9a941, ceil: 0x0d0b09, stage: 0x15110c },
+};
+let curTheme = 'std';
+const themeG = {};
+// 換場景：只換顏色和擺設（不加減燈）
+export function setShowTheme(id) {
+  const T = SHOW_THEMES[id] || SHOW_THEMES.std; if (!SHOW.th || curTheme === id) return; curTheme = id;
+  const M = SHOW.th; M.floor.color.set(T.floor); M.wall.color.set(T.wall); M.dark.color.set(T.dark); M.steel.color.set(T.steel); M.ceil.color.set(T.ceil); M.stage.color.set(T.stage); M.steel.metalness = id === 'gold' ? 1 : 0.7; M.steel.roughness = id === 'gold' ? 0.18 : 0.45;
+  for (const g of Object.values(themeG)) g.visible = false;
+  if (id !== 'std') { if (!themeG[id]) { themeG[id] = buildTheme(id); showroomG.add(themeG[id]); } themeG[id].visible = true; }
+}
+function buildTheme(id) {
+  const g = new THREE.Group(); g.userData.dynamic = true;
+  const mk = (geo, mat, x, y, z, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(0, ry, rz); g.add(m); return m; }, em = (c, k = 3) => new THREE.MeshStandardMaterial({ color: 0x111111, emissive: c, emissiveIntensity: k }), st = (o) => new THREE.MeshStandardMaterial(o), B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+  const plane = (w, h, f, x, y, z, ry, k = 1) => { const t = canvasTex(1024, Math.round(1024 * h / w), f); return mk(new THREE.PlaneGeometry(w, h), st({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: k, roughness: 0.6 }), x, y, z, ry); };
+  if (id === 'neon') {
+    const A = em(0xff2fa8), C = em(0x21e6ff), P = em(0x8a4dff);
+    for (const s of [1, -1]) { const ry = -s * Math.PI / 2; for (let i = 0; i < 5; i++) { const z = -16 + i * 8, m = [A, C, P][i % 3]; if (i % 2) { mk(new THREE.TorusGeometry(1.5, 0.06, 8, 48), m, s * 16.4, 3.4, z, ry); mk(new THREE.TorusGeometry(1.1, 0.04, 8, 48), C, s * 16.4, 3.4, z, ry); } else for (let k = 0; k < 4; k++) mk(B(0.06, 0.08, 4.6 - k * 0.9), m, s * 16.4, 1.6 + k * 0.9, z); } mk(B(0.08, 0.08, 46), A, s * 16.3, 0.12, 0); }
+    plane(12, 3, (c, w, h) => { c.fillStyle = '#0a0612'; c.fillRect(0, 0, w, h); c.shadowColor = '#ff2fa8'; c.shadowBlur = 40; c.strokeStyle = '#ffd0ee'; c.lineWidth = 8; c.font = 'italic 900 190px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.strokeText('XC CUSTOM', w / 2, h / 2); }, 0, 4, -23.4, 0, 1.6);
+  } else if (id === 'white') {
+    const s0 = em(0xffffff, 2.2), fr = st({ color: 0x2a2d30, roughness: 0.5 }); for (const [x, z, ry] of [[-13, 8, 0.9], [13, 8, -0.9], [-13, -8, 2.2], [13, -8, -2.2]]) { mk(B(3.4, 2.4, 0.12), fr, x, 4.6, z, ry); const p = mk(new THREE.PlaneGeometry(3.2, 2.2), s0, x + Math.sin(ry) * 0.08, 4.6, z + Math.cos(ry) * 0.08, ry); p.material.side = THREE.DoubleSide; mk(new THREE.CylinderGeometry(0.05, 0.05, 4, 8), fr, x, 2, z); }
+  } else if (id === 'race') {
+    const chk = (c, w, h) => { const s = h / 4; for (let i = 0; i * s < w; i++) for (let j = 0; j < 4; j++) { c.fillStyle = (i + j) % 2 ? '#0d0e10' : '#f4f5f6'; c.fillRect(i * s, j * s, s, s); } };
+    for (const s of [1, -1]) { plane(40, 1.4, chk, s * 16.5, 6.4, 0, -s * Math.PI / 2, 0.25); for (let i = 0; i < 4; i++) plane(5, 2.2, (c, w, h) => { c.fillStyle = ['#c8102e', '#12284b', '#e8b400', '#0f6b3a'][i]; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = 'italic 900 300px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(['XC', 'RACING', 'PIT 88', 'TURBO'][i], w / 2, h / 2, w * 0.9); }, s * 16.5, 3, -15 + i * 10, -s * Math.PI / 2, 0.35); }
+    const strip = plane(30, 1.6, chk, 0, 0.03, 17, 0, 0.1); strip.rotation.set(-Math.PI / 2, 0, 0); for (let i = 0; i < 5; i++) for (const s of [1, -1]) mk(new THREE.TorusGeometry(0.5, 0.2, 10, 24).rotateX(Math.PI / 2), st({ color: i % 2 ? 0xd01822 : 0xf2f2f2, roughness: 0.9 }), s * 15.3, 0.2 + i * 0.36, -20);
+  } else if (id === 'wood') {
+    const w1 = st({ color: 0x6b4426, roughness: 0.85 }), w2 = st({ color: 0x9a6a3c, roughness: 0.85 }); for (let z = -22; z <= 22; z += 5.5) { mk(B(33, 0.5, 0.5), w1, 0, 9.8, z); for (const s of [1, -1]) { mk(B(0.5, 11, 0.5), w1, s * 16.4, 5.5, z); mk(B(0.4, 3.6, 0.4), w1, s * 15, 8.6, z, 0, s * 0.8); } } for (const s of [1, -1]) for (let y = 0.5; y < 5.4; y += 0.62) mk(B(0.1, 0.56, 46), (y * 10 | 0) % 2 ? w2 : w1, s * 16.5, y, 0); for (let i = 0; i < 6; i++) mk(new THREE.SphereGeometry(0.16, 12, 10), em(0xffb45a, 4), -10 + (i % 3) * 10, 8.6, i < 3 ? -8 : 8);
+  } else if (id === 'space') {
+    const C = em(0x35d6ff, 2.4), stars = (hue) => (c, w, h) => { const gr = c.createRadialGradient(w * 0.6, h * 0.4, 10, w / 2, h / 2, w * 0.7); gr.addColorStop(0, hue); gr.addColorStop(1, '#02030a'); c.fillStyle = gr; c.fillRect(0, 0, w, h); for (let i = 0; i < 260; i++) { c.fillStyle = `rgba(255,255,255,${((i * 37) % 100) / 100})`; c.fillRect((i * 7919) % w, (i * 104729) % h, 2 + (i % 3), 2 + (i % 3)); } c.fillStyle = '#c98a4a'; c.beginPath(); c.arc(w * 0.3, h * 0.62, h * 0.18, 0, 7); c.fill(); c.strokeStyle = '#e8c38a'; c.lineWidth = 10; c.beginPath(); c.ellipse(w * 0.3, h * 0.62, h * 0.32, h * 0.07, -0.4, 0, 7); c.stroke(); };
+    for (const s of [1, -1]) for (let i = 0; i < 4; i++) { const z = -15 + i * 10, t = canvasTex(512, 512, stars(['#2a1a6a', '#0f4a6a', '#5a1a4a', '#103a2a'][i])); mk(new THREE.CircleGeometry(1.9, 48), st({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 1.1 }), s * 16.45, 3.4, z, -s * Math.PI / 2); mk(new THREE.TorusGeometry(1.95, 0.16, 12, 60), st({ color: 0x8a97a5, metalness: 0.9, roughness: 0.3 }), s * 16.4, 3.4, z, -s * Math.PI / 2); mk(B(0.06, 10, 0.1), C, s * 16.4, 5, z + 5); } for (let z = -20; z <= 20; z += 8) mk(B(33, 0.08, 0.1), C, 0, 10.9, z);
+  } else if (id === 'gold') {
+    const G = st({ color: 0xe0b04a, metalness: 1, roughness: 0.2 }), L = em(0xffc45a, 2.4); for (const s of [1, -1]) for (let i = 0; i < 5; i++) { const z = -16 + i * 8; for (const [w, h, y, dz] of [[0.1, 0.14, 5, 0], [0.1, 0.14, 0.7, 0]]) mk(B(w, h, 6.6), G, s * 16.45, y, z); for (const dz of [3.3, -3.3]) mk(B(0.1, 4.4, 0.14), G, s * 16.45, 2.85, z + dz); mk(B(0.05, 0.05, 6), L, s * 16.42, 5.2, z); mk(new THREE.CylinderGeometry(0.35, 0.42, 10, 20), G, s * 15.6, 5, z + 4); }
+    plane(12, 3, (c, w, h) => { c.fillStyle = '#0c0a07'; c.fillRect(0, 0, w, h); const k = c.createLinearGradient(0, 0, 0, h); k.addColorStop(0, '#fff2c4'); k.addColorStop(0.5, '#e0a636'); k.addColorStop(1, '#7a4c08'); c.fillStyle = k; c.font = '900 170px "Microsoft JhengHei"'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('XC 黑金殿堂', w / 2, h / 2); }, 0, 4, -23.4, 0, 0.7);
+  }
+  return g;
+}
 export function setShowLight(L) { if (!SHOW.panel) return; SHOW.panel.emissive.set(L.panel); SHOW.panel.emissiveIntensity = L.pi; SHOW.ring.emissive.set(L.ring); SHOW.ring.emissiveIntensity = L.ri; SHOW.accent.emissive.set(L.ac); SHOW.accent.emissiveIntensity = L.ai; }
 let worldRoot = null, showroomG = null, hiddenKids = null;
 // 改裝廠裡不用畫外面的世界（手機差很多）
@@ -866,7 +909,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     const wall = stdMat({ map: wt, roughness: 0.6, metalness: 0.3 });
     mesh(new THREE.BoxGeometry(34, 12, 0.4), wall, 0, 6, -24, g); mesh(new THREE.BoxGeometry(34, 12, 0.4), wall, 0, 6, 24, g);
     mesh(new THREE.BoxGeometry(0.4, 12, 48), wall, -17, 6, 0, g); mesh(new THREE.BoxGeometry(0.4, 12, 48), wall, 17, 6, 0, g);
-    mesh(new THREE.BoxGeometry(34, 0.4, 48), stdMat({ color: 0x3a3d40, roughness: 0.8 }), 0, 12, 0, g);
+    const ceilM = stdMat({ color: 0x3a3d40, roughness: 0.8 }); mesh(new THREE.BoxGeometry(34, 0.4, 48), ceilM, 0, 12, 0, g);
     const panel = stdMat({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 3 });
     for (const z of [-15, -5, 5, 15]) for (const x of [-7, 7]) mesh(new THREE.BoxGeometry(3, 0.1, 1.2), panel, x, 11.7, z, g, { cast: false });
     const bt = boardTex('XC卡車改裝　改裝廠', '#1d3557', '#ffffff', 1024, 160);
@@ -877,6 +920,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     SHOW.panel = panel; SHOW.ring = stageRing; SHOW.accent = accent;
     // v59：現代化展場：牆上深色隔板＋LED 線燈、天花板燈條、鋼骨
     const charcoal = stdMat({ color: 0x23272b, roughness: 0.55, metalness: 0.35 }), steelB = stdMat({ color: 0x4a5056, roughness: 0.45, metalness: 0.7 });
+    SHOW.th = { floor, wall, dark: charcoal, steel: steelB, ceil: ceilM, stage: stageDark };
     for (const sx of [1, -1]) for (let z = -20; z <= 20; z += 8) { mesh(new THREE.BoxGeometry(0.16, 5.2, 7.4), charcoal, sx * 16.7, 2.8, z, g, { cast: false }); mesh(new THREE.BoxGeometry(0.06, 0.07, 7.2), accent, sx * 16.58, 5.46, z, g, { cast: false }); mesh(new THREE.BoxGeometry(0.06, 4.9, 0.06), accent, sx * 16.58, 2.8, z + 3.8, g, { cast: false }); }
     for (const z of [-23.6, 23.6]) { mesh(new THREE.BoxGeometry(33, 5.2, 0.16), charcoal, 0, 2.8, z, g, { cast: false }); mesh(new THREE.BoxGeometry(32, 0.07, 0.06), accent, 0, 5.46, z * 0.994, g, { cast: false }); }
     for (let z = -20; z <= 20; z += 8) { mesh(new THREE.BoxGeometry(33.4, 0.34, 0.2), steelB, 0, 11.2, z, g, { cast: false }); for (const sx of [1, -1]) mesh(new THREE.BoxGeometry(0.3, 12, 0.3), steelB, sx * 16.6, 6, z + 4, g, { cast: false }); }

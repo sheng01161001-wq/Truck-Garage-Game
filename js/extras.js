@@ -1,0 +1,133 @@
+// v71 新改裝品：前臉、LED 燈眼、車頂喇叭、燈架、下巴、輪拱、擋泥板、旗子、警示燈、尾翼、拖車燈框…（都是原創的程式模型）
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { morphInPlace, morphPoint, isUS } from './cabVariants.js';
+import { makeCanvas } from './util.js';
+
+const I = (id, name, icon, price) => ({ id, name, icon, price });
+const OFF = I('off', '不裝', '✖️', 0);
+export const X_CATALOG = {
+  face: { title: '前臉（水箱罩樣式）', items: [I('off', '原廠', '✖️', 0), I('honey', '黑蜂巢', '', 380), I('bars', '電鍍橫條', '', 320), I('vbars', '電鍍直柵', '', 340), I('diamond', '菱格網', '', 360), I('fangs', '獠牙', '', 520), I('xc', 'XC 徽章', '', 280), I('wing', '展翼', '', 480), I('carbon', '碳纖面板', '', 460)] },
+  drl: { title: 'LED 燈眼（日行燈）', items: [I('off', '原廠', '✖️', 0), I('line', '貫穿光條', '', 300), I('angel', '天使眼', '', 340), I('demon', '惡魔眼', '', 360), I('fang', '雙 L 利爪', '', 320), I('dots', '點陣流星', '', 380), I('smile', '微笑曲線', '', 300)] },
+  airhorn: { title: '車頂大喇叭', items: [OFF, I('two', '雙管電鍍', '📯', 180), I('four', '四管電鍍', '📯', 320), I('gold', '四管黃金', '🥇', 560)] },
+  roofrack: { title: '車頂燈架', items: [OFF, I('round4', '四顆圓燈', '🔆', 260), I('round6', '六顆圓燈', '🔆', 360), I('square', 'LED 方燈排', '💡', 340), I('amber', '黃色霧燈排', '🟡', 320)] },
+  foglamp: { title: '保險桿霧燈', items: [OFF, I('round', '圓形黃燈', '🟡', 140), I('square', '方形白燈', '⬜', 140), I('strip', '長條 LED', '➖', 180)] },
+  lip: { title: '前下巴', items: [OFF, I('body', '同車色', '🎨', 220), I('carbon', '碳纖維', '🏁', 320), I('splitter', '賽車分流器', '🏎️', 420)] },
+  fender: { title: '輪拱飾條', items: [OFF, I('chrome', '電鍍', '✨', 240), I('black', '消光黑', '⬛', 180), I('body', '同車色', '🎨', 200)] },
+  mudflap: { title: '擋泥板', items: [OFF, I('black', '黑色', '⬛', 60), I('xc', 'XC 金字', '🥇', 140), I('flame', '火焰', '🔥', 160), I('chrome', '電鍍配重', '✨', 180)] },
+  step: { title: '側踏板', items: [OFF, I('chrome', '電鍍', '✨', 180), I('black', '鋼板黑', '⬛', 120), I('led', 'LED 迎賓', '💡', 260)] },
+  beacon: { title: '車頂警示燈（會閃）', items: [OFF, I('amber', '琥珀色', '🟠', 160), I('blue', '藍色', '🔵', 180), I('green', '綠色', '🟢', 160), I('duo', '紅藍', '🚨', 240)] },
+  antenna: { title: '天線', items: [OFF, I('twin', '雙長天線', '📡', 90), I('led', '發光天線', '🌟', 180)] },
+  flag: { title: '車頂旗', items: [OFF, I('check', '賽車格子旗', '🏁', 100), I('xc', 'XC 旗', '🚩', 100), I('bolt', '閃電旗', '⚡', 120)] },
+  hood: { title: '車頭立標', items: [OFF, I('eagle', '展翅', '🦅', 260), I('crown', '皇冠', '👑', 300), I('rocket', '火箭', '🚀', 240), I('horns', '牛角', '🐂', 320)] },
+  wing: { title: '車頂尾翼', items: [OFF, I('gt', '賽車大尾翼', '🏎️', 620), I('duck', '鴨尾', '🦆', 380)] },
+  sidepipe: { title: '側出排氣尾管', items: [OFF, I('twin', '雙出', '🎺', 260), I('quad', '四出', '🎺', 420), I('ti', '燒鈦雙出', '🔷', 520)] },
+  wheelglow: { title: '輪框燈', items: [OFF, I('blue', '藍色', '💙', 180), I('red', '紅色', '❤️', 180), I('green', '綠色', '💚', 180), I('rainbow', '彩虹', '🌈', 360)] },
+  trailerfin: { title: '拖車車尾擾流', items: [OFF, I('fin', '空力尾翼', '🛸', 420), I('gt', '賽車大尾翼', '🏎️', 680)] },
+  trailerled: { title: '拖車邊框燈', items: [OFF, I('white', '白色', '⚪', 260), I('amber', '琥珀', '🟠', 260), I('blue', '藍色', '🔵', 260), I('rainbow', '彩虹跑馬', '🌈', 520)] },
+  trailersign: { title: '拖車車尾燈箱', items: [OFF, I('xc', 'XC 燈箱', '🅧', 300), I('arrow', '左右箭頭', '↔️', 260), I('safe', '保持距離', '⚠️', 220)] },
+  theme: { title: '改裝廠場景', items: [I('std', '工業展場', '🏭', 0), I('neon', '霓虹夜店', '🌃', 600), I('white', '白色攝影棚', '⚪', 400), I('race', '賽車維修站', '🏁', 600), I('wood', '木屋車庫', '🏡', 500), I('space', '太空艙', '🛸', 900), I('gold', '黑金殿堂', '👑', 1200)] },
+};
+X_CATALOG.theme.items[4].icon = '🏡';
+export const X_DEFAULTS = Object.fromEntries(Object.entries(X_CATALOG).map(([k, v]) => [k, v.items[0].id]));
+export const X_KEYS = Object.keys(X_CATALOG);
+export const X_TABS = { front: ['face', 'lip', 'hood', 'foglamp'], body: ['airhorn', 'roofrack', 'wing', 'antenna', 'flag', 'fender', 'step', 'mudflap', 'sidepipe'], lights: ['drl', 'beacon', 'wheelglow'], trailer: ['trailerfin', 'trailerled', 'trailersign'] };
+export const X_COLORABLE = { face: '前臉', drl: '燈眼', airhorn: '大喇叭', roofrack: '燈架燈光', foglamp: '霧燈', lip: '下巴', fender: '輪拱', mudflap: '擋泥板', step: '踏板', beacon: '警示燈', antenna: '天線', hood: '立標', wing: '尾翼', sidepipe: '尾管', wheelglow: '輪框燈', trailerfin: '拖車擾流', trailerled: '拖車邊框燈' };
+
+// ---------- 前臉、燈眼的圖（畫布 512×256 ＝ 2.4×1.2 公尺） ----------
+const chromeG = (g, y0, y1, c) => { const k = g.createLinearGradient(0, y0, 0, y1); if (c) { k.addColorStop(0, c); k.addColorStop(1, c); } else { k.addColorStop(0, '#ffffff'); k.addColorStop(0.35, '#cfd6dd'); k.addColorStop(0.55, '#7d8791'); k.addColorStop(1, '#eef2f5'); } return k; };
+export function drawFace(g, id, us, col) {
+  const w = us ? 250 : 400, h = us ? 176 : 132, x = 256 - w / 2, y = 128 - h / 2; g.save(); g.lineJoin = 'round';
+  const panel = (f) => { g.fillStyle = f; g.beginPath(); g.roundRect(x, y, w, h, 16); g.fill(); }, frame = (c) => { g.strokeStyle = c || chromeG(g, y, y + h, col); g.lineWidth = 9; g.beginPath(); g.roundRect(x + 4, y + 4, w - 8, h - 8, 14); g.stroke(); }, clip = () => { g.beginPath(); g.roundRect(x, y, w, h, 16); g.clip(); };
+  if (id === 'honey') { panel('#08090a'); g.save(); clip(); g.strokeStyle = col || '#3a4046'; g.lineWidth = 4; const s = 15; for (let i = 0; i < 40; i++) for (let j = 0; j < 14; j++) { const cx = x + i * s * 1.5, cy = y + j * s * 1.74 + (i % 2) * s * 0.87; g.beginPath(); for (let k = 0; k < 6; k++) g.lineTo(cx + Math.cos(k * 1.047) * s * 0.86, cy + Math.sin(k * 1.047) * s * 0.86); g.closePath(); g.stroke(); } g.restore(); frame('#565e66'); }
+  else if (id === 'bars') { panel('#0c0e10'); for (let i = 0; i < 5; i++) { const yy = y + 12 + i * (h - 24) / 5; g.fillStyle = chromeG(g, yy, yy + 15, col); g.beginPath(); g.roundRect(x + 10, yy, w - 20, 15, 7); g.fill(); } frame(); }
+  else if (id === 'vbars') { panel('#0c0e10'); const n = us ? 13 : 19; for (let i = 0; i < n; i++) { const xx = x + 12 + i * (w - 24) / n; const k = g.createLinearGradient(xx, 0, xx + 11, 0); k.addColorStop(0, '#6d767f'); k.addColorStop(0.45, col || '#ffffff'); k.addColorStop(1, '#59626b'); g.fillStyle = k; g.fillRect(xx, y + 10, 10, h - 20); } frame(); }
+  else if (id === 'diamond') { panel('#0b0d0f'); g.save(); clip(); g.strokeStyle = col || '#aeb7c0'; g.lineWidth = 4; for (let i = -20; i < 40; i++) { g.beginPath(); g.moveTo(x + i * 22, y); g.lineTo(x + i * 22 + h, y + h); g.moveTo(x + i * 22, y + h); g.lineTo(x + i * 22 + h, y); g.stroke(); } g.restore(); frame(); }
+  else if (id === 'fangs') { panel('#0a0b0c'); g.fillStyle = chromeG(g, y, y + h, col); const n = us ? 7 : 11; for (let i = 0; i < n; i++) { const a = x + 10 + i * (w - 20) / n, b = (w - 20) / n; g.beginPath(); g.moveTo(a + 2, y + 8); g.lineTo(a + b - 2, y + 8); g.lineTo(a + b / 2, y + h * 0.56); g.fill(); g.beginPath(); g.moveTo(a + 2, y + h - 8); g.lineTo(a + b - 2, y + h - 8); g.lineTo(a + b / 2, y + h * 0.5); g.fill(); } }
+  else if (id === 'xc') { panel('#0d0f12'); g.font = '900 italic 108px "Arial Black",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; const k = g.createLinearGradient(0, y, 0, y + h); k.addColorStop(0, '#fff2bf'); k.addColorStop(0.5, col || '#f0b432'); k.addColorStop(1, '#7a4b05'); g.fillStyle = k; g.fillText('XC', 256, 134); frame(k); }
+  else if (id === 'wing') { panel('#101317'); g.fillStyle = chromeG(g, y, y + h, col); for (const s of [1, -1]) for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(256 + s * 16, 128 + i * 8); g.quadraticCurveTo(256 + s * w * 0.3, 128 - 44 + i * 18, 256 + s * (w * 0.47 - i * 12), y + 14 + i * 20); g.quadraticCurveTo(256 + s * w * 0.3, 128 - 24 + i * 20, 256 + s * 16, 128 + 12 + i * 8); g.fill(); } g.beginPath(); g.arc(256, 140, 26, 0, 7); g.fill(); }
+  else if (id === 'carbon') { panel('#16181b'); g.save(); clip(); for (let yy = y; yy < y + h; yy += 8) for (let xx = x; xx < x + w; xx += 8) { g.fillStyle = ((xx / 8 + yy / 8) % 4 | 0) < 2 ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.35)'; g.fillRect(xx, yy, 8, 8); } g.restore(); frame(col || '#c01820'); }
+  g.restore();
+}
+// us 的大燈比較高、間距小一點
+export function drawDrl(g, id, us, col) {
+  const c = col || ({ demon: '#ff2a1a', dots: '#7fd4ff' }[id] || '#f4faff'), dx = us ? 196 : 217; g.save(); g.strokeStyle = g.fillStyle = c; g.lineCap = 'round'; g.lineJoin = 'round'; g.shadowColor = c; g.shadowBlur = 10;
+  for (const s of [1, -1]) {
+    const x = 256 + s * dx; g.lineWidth = 7;
+    if (id === 'angel') { g.beginPath(); g.arc(x, 128, 20, 0, 7); g.stroke(); g.beginPath(); g.arc(x - s * 36, 130, 14, 0, 7); g.stroke(); }
+    else if (id === 'demon') { g.beginPath(); g.moveTo(x + s * 26, 104); g.lineTo(x - s * 44, 132); g.lineTo(x + s * 16, 130); g.closePath(); g.fill(); }
+    else if (id === 'fang') { g.beginPath(); g.moveTo(x - s * 44, 116); g.lineTo(x + s * 22, 110); g.lineTo(x + s * 22, 152); g.moveTo(x - s * 40, 132); g.lineTo(x + s * 4, 128); g.lineTo(x + s * 4, 152); g.stroke(); }
+    else if (id === 'dots') for (let i = 0; i < 6; i++) { g.globalAlpha = 1 - i * 0.12; g.beginPath(); g.arc(x + s * (22 - i * 15), 110 + i * 5, 6 - i * 0.5, 0, 7); g.fill(); }
+    else if (id === 'smile') { g.beginPath(); g.arc(x - s * 12, 100, 40, s > 0 ? 0.25 : Math.PI - 1.9, s > 0 ? 1.9 : Math.PI - 0.25); g.stroke(); }
+  }
+  g.globalAlpha = 1; if (id === 'line') { g.lineWidth = 8; g.beginPath(); g.moveTo(256 - dx - 20, 108); g.lineTo(256 + dx + 20, 108); g.stroke(); for (const s of [1, -1]) { g.beginPath(); g.moveTo(256 + s * (dx + 20), 108); g.lineTo(256 + s * (dx + 20), 146); g.stroke(); } }
+  g.restore();
+}
+const TH = new Map();
+export function faceThumb(cat, id, us, col) { const k = [cat, id, us, col].join(); if (TH.has(k)) return TH.get(k); const c = makeCanvas(256, 128), g = c.getContext('2d'); g.fillStyle = cat === 'drl' ? '#1a1e23' : '#8e1b1b'; g.fillRect(0, 0, 256, 128); g.scale(0.5, 0.5); (cat === 'drl' ? drawDrl : drawFace)(g, id, us, col); const u = c.toDataURL(); TH.set(k, u); return u; }
+
+// ---------- 立體件 ----------
+const box = (w, h, d, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const g = new THREE.BoxGeometry(w, h, d); if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); if (rz) g.rotateZ(rz); g.translate(x, y, z); return g; };
+const cyl = (r0, r1, l, x, y, z, axis = 'y', n = 18) => { const g = new THREE.CylinderGeometry(r0, r1, l, n); if (axis === 'z') g.rotateX(Math.PI / 2); else if (axis === 'x') g.rotateZ(Math.PI / 2); g.translate(x, y, z); return g; };
+const merge = (list) => mergeGeometries(list.map((q) => { const n = q.index ? q.toNonIndexed() : q; for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k); return n; }));
+// 各車頭的參考位置（模型座標）
+const AT = {
+  euro: { roof: [3.72, 0.9], front: 2.5, bump: 0.5, hw: 1.24, side: 1.25, fa: 0.95, ra: [-2.65], back: -0.5, top: [1.62, 2.44], step: [-0.55, 1.15], fog: [0.62, 0.66, 2.46] },
+  us: { roof: [3.0, 0.1], front: 3.72, bump: 0.55, hw: 1.2, side: 1.2, fa: 2.75, ra: [-1.75, -3.07], back: -1.2, top: [1.66, 3.36], step: [-0.6, 1.2], fog: [0.75, 0.72, 3.72] },
+};
+// x：{ cfg, cabG, chG, own, geos, paintPlain, trailer, T, lights }
+export function addExtras(x) {
+  const { cfg, own, geos } = x, us = isUS(cfg), A = AT[us ? 'us' : 'euro'], id = cfg.cabStyle, out = { beacons: [], rainbow: [] };
+  const M = (o) => { const m = new THREE.MeshPhysicalMaterial(o); own.push(m); return m; };
+  const chrome = () => M({ color: 0xffffff, metalness: 1, roughness: 0.06, envMapIntensity: 1.3 }), black = () => M({ color: 0x101214, metalness: 0.3, roughness: 0.55 }), tint = (c, me = 0.45, r = 0.3) => M({ color: c, metalness: me, roughness: r, clearcoat: 1, clearcoatRoughness: 0.12 }), glow = (c, k = 3) => M({ color: 0x15181b, emissive: c, emissiveIntensity: k });
+  const carbon = () => M({ color: 0x191b1e, metalness: 0.35, roughness: 0.32, clearcoat: 1 });
+  const on = (k) => cfg[k] && cfg[k] !== 'off', cc = (k) => cfg['c_' + k] || '';
+  const put = (parent, list, mat, morph = true) => { const g = merge(list); if (morph) morphInPlace(id, g); geos.push(g); const m = new THREE.Mesh(g, mat); m.castShadow = true; m.receiveShadow = true; m.userData.extra = true; parent.add(m); return m; };
+  const cab = x.cabG, ch = x.chG, [, ry, rz] = morphPoint(id, [0, ...A.roof]); // 車頂配件只移到新的車頂高度，不跟著拉長
+  const roof = (list, mat) => put(cab, list, mat, false);
+  if (cab) {
+    if (on('airhorn')) { const n = cfg.airhorn === 'two' ? 1 : 2, m = cc('airhorn') ? tint(cc('airhorn'), 0.9, 0.12) : cfg.airhorn === 'gold' ? M({ color: 0xffc24a, metalness: 1, roughness: 0.12 }) : chrome(); const L = []; for (const s of [1, -1]) for (let i = 0; i < n; i++) { const X = s * (0.35 + i * 0.2), len = 0.75 - i * 0.12; L.push(cyl(0.035, 0.025, len, X, ry + 0.12, rz - 0.1, 'z'), cyl(0.1, 0.035, 0.18, X, ry + 0.12, rz - 0.1 + len / 2 + 0.09, 'z'), box(0.04, 0.12, 0.04, X, ry + 0.04, rz)); } roof(L, m); }
+    if (on('roofrack')) { const L = [cyl(0.03, 0.03, 1.9, 0, ry + 0.1, rz + 0.28, 'x'), cyl(0.03, 0.03, 1.9, 0, ry + 0.34, rz + 0.2, 'x'), ...[-0.95, -0.35, 0.35, 0.95].map((X) => box(0.04, 0.36, 0.04, X, ry + 0.16, rz + 0.25, -0.2))]; roof(L, chrome()); const N = cfg.roofrack === 'round6' ? 6 : cfg.roofrack === 'square' ? 5 : 4, lamps = [], shells = []; for (let i = 0; i < N; i++) { const X = (i - (N - 1) / 2) * (1.72 / N); if (cfg.roofrack === 'square') { lamps.push(box(0.26, 0.17, 0.02, X, ry + 0.22, rz + 0.36)); shells.push(box(0.3, 0.21, 0.1, X, ry + 0.22, rz + 0.3)); } else { lamps.push(cyl(0.1, 0.1, 0.02, X, ry + 0.22, rz + 0.36, 'z')); shells.push(cyl(0.125, 0.09, 0.14, X, ry + 0.22, rz + 0.28, 'z')); } } roof(shells, black()); const lm = roof(lamps, M({ color: 0xdde6ee, emissive: cc('roofrack') || (cfg.roofrack === 'amber' ? 0xffb020 : 0xffffff), emissiveIntensity: 0.1 })); (out.head = out.head || []).push(lm.material); }
+    if (on('beacon')) { const c = cc('beacon') || { amber: '#ff9a1a', blue: '#1f7bff', green: '#22e06a', duo: '#ff2020' }[cfg.beacon]; for (const s of [1, -1]) { roof([cyl(0.1, 0.11, 0.06, s * 0.7, ry + 0.03, rz - 0.25)], black()); const m = roof([cyl(0.075, 0.095, 0.14, s * 0.7, ry + 0.13, rz - 0.25)], M({ color: 0x222222, emissive: cfg.beacon === 'duo' && !cc('beacon') && s < 0 ? '#1f5bff' : c, emissiveIntensity: 1, roughness: 0.15 })); out.beacons.push([m.material, s]); } }
+    if (on('antenna')) { const L = []; for (const s of [1, -1]) L.push(cyl(0.008, 0.014, 1.5, s * 1.0, ry + 0.75, rz - 0.4), cyl(0.03, 0.04, 0.08, s * 1.0, ry + 0.04, rz - 0.4)); roof(L, cfg.antenna === 'led' ? glow(cc('antenna') || 0x39e6ff, 4) : cc('antenna') ? tint(cc('antenna')) : chrome()); }
+    if (on('flag')) { const t = flagTex(cfg.flag); own.push(t); const fm = new THREE.MeshStandardMaterial({ map: t, side: THREE.DoubleSide, roughness: 0.8 }); own.push(fm); for (const s of [1, -1]) { roof([cyl(0.014, 0.018, 1.05, s * 0.92, ry + 0.52, rz - 0.75)], chrome()); const g = new THREE.PlaneGeometry(0.62, 0.4, 10, 1), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const u = P.getX(i) + 0.31; P.setZ(i, Math.sin(u * 9) * 0.05 * u * 2); } g.rotateY(Math.PI / 2); g.translate(s * 0.92, ry + 0.82, rz - 0.75 - 0.31); g.computeVertexNormals(); geos.push(g); const m = new THREE.Mesh(g, fm); m.userData.extra = true; cab.add(m); } }
+    if (on('wing')) { const m = cc('wing') ? tint(cc('wing')) : carbon(), L = cfg.wing === 'gt' ? [box(2.3, 0.05, 0.42, 0, ry + 0.62, rz - 0.9, -0.22), box(0.04, 0.34, 0.52, 1.15, ry + 0.62, rz - 0.9), box(0.04, 0.34, 0.52, -1.15, ry + 0.62, rz - 0.9), box(0.06, 0.62, 0.16, 0.6, ry + 0.3, rz - 0.85), box(0.06, 0.62, 0.16, -0.6, ry + 0.3, rz - 0.85)] : [box(2.2, 0.06, 0.5, 0, ry + 0.16, rz - 1.0, 0.5), box(2.2, 0.16, 0.06, 0, ry + 0.06, rz - 0.85)]; roof(L, m); }
+    if (on('lip')) { const m = cc('lip') ? tint(cc('lip')) : cfg.lip === 'body' ? x.paintPlain : carbon(), z = A.front, L = [box(A.hw * 2, 0.06, 0.34, 0, A.bump - 0.16, z - 0.07, 0.1), box(0.06, 0.2, 0.5, A.hw, A.bump - 0.08, z - 0.12), box(0.06, 0.2, 0.5, -A.hw, A.bump - 0.08, z - 0.12)]; if (cfg.lip === 'splitter') L.push(box(A.hw * 2.04, 0.03, 0.44, 0, A.bump - 0.24, z - 0.02), ...[-0.8, 0.8].map((X) => cyl(0.012, 0.012, 0.34, X, A.bump - 0.13, z + 0.12))); put(cab, L, m); }
+    if (on('foglamp')) { const [fx, fy, fz] = A.fog, c = cc('foglamp') || (cfg.foglamp === 'round' ? 0xffc21a : 0xffffff), L = [], S = []; for (const s of [1, -1]) { if (cfg.foglamp === 'round') { L.push(cyl(0.085, 0.085, 0.02, s * fx, fy, fz + 0.12, 'z')); S.push(cyl(0.11, 0.08, 0.14, s * fx, fy, fz + 0.04, 'z')); } else if (cfg.foglamp === 'square') { L.push(box(0.22, 0.12, 0.02, s * fx, fy, fz + 0.12)); S.push(box(0.26, 0.16, 0.14, s * fx, fy, fz + 0.04)); } } if (cfg.foglamp === 'strip') { L.push(box(1.1, 0.05, 0.02, 0, fy, fz + 0.12)); S.push(box(1.16, 0.1, 0.12, 0, fy, fz + 0.05)); } put(cab, S, black()); const m = put(cab, L, M({ color: 0xdde6ee, emissive: c, emissiveIntensity: 0.1 })); (out.head = out.head || []).push(m.material); }
+    if (on('hood')) { const [ty, tz] = A.top, m = cc('hood') ? tint(cc('hood'), 0.9, 0.15) : M({ color: 0xffc95a, metalness: 1, roughness: 0.14 }), L = []; if (cfg.hood === 'eagle') for (const s of [1, -1]) L.push(box(0.34, 0.02, 0.16, s * 0.19, ty + 0.14, tz, 0, s * 0.35, s * 0.5), box(0.2, 0.02, 0.1, s * 0.14, ty + 0.08, tz, 0, s * 0.3, s * 0.4)), L.push(cyl(0.03, 0.05, 0.2, 0, ty + 0.1, tz, 'z')); else if (cfg.hood === 'crown') { L.push(cyl(0.13, 0.11, 0.08, 0, ty + 0.06, tz, 'y', 24)); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; L.push(cyl(0, 0.035, 0.12, Math.cos(a) * 0.11, ty + 0.15, tz + Math.sin(a) * 0.11, 'y', 8)); } } else if (cfg.hood === 'rocket') { L.push(cyl(0.05, 0.06, 0.34, 0, ty + 0.1, tz, 'z'), cyl(0, 0.05, 0.14, 0, ty + 0.1, tz + 0.24, 'z')); for (const s of [1, -1]) L.push(box(0.16, 0.015, 0.14, s * 0.1, ty + 0.1, tz - 0.12, 0, s * 0.4)); } else for (const s of [1, -1]) L.push(box(0.5, 0.06, 0.06, s * 0.3, ty + 0.1, tz, 0, 0, s * 0.18), cyl(0, 0.045, 0.3, s * 0.58, ty + 0.28, tz, 'y', 10)); put(cab, L, m); }
+    // 前臉、燈眼：沿車身表面貼上去
+    const deco = (cat, draw, Y, mk) => { if (!on(cat)) return; const c = makeCanvas(1024, 512), g = c.getContext('2d'); g.scale(2, 2); draw(g, cfg[cat], us, cc(cat)); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; own.push(t); x.decal(t, Y, mk(t)); };
+    // 美式水箱罩是一根根圓桿，貼圖會破碎，改成裝一塊面板
+    if (us && on('face')) { const c = makeCanvas(1024, 512), g = c.getContext('2d'); g.scale(2, 2); drawFace(g, cfg.face, us, cc('face')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; own.push(t); const pg = new THREE.PlaneGeometry(1.2, 0.8, 8, 1), U = pg.attributes.uv; for (let i = 0; i < U.count; i++) U.setXY(i, 0.256 + U.getX(i) * 0.488, 0.156 + U.getY(i) * 0.688); pg.translate(0, 1.16, 3.535); put(cab, [pg], M({ map: t, transparent: true, metalness: 0.75, roughness: 0.22, envMapIntensity: 1.2 })).castShadow = false; put(cab, [box(1.18, 0.78, 0.02, 0, 1.16, 3.52)], black()); }
+    else deco('face', drawFace, 0.125, (t) => M({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, metalness: 0.75, roughness: 0.22, envMapIntensity: 1.2 }));
+    const hy = morphPoint(id, us ? [0.92, 1.14, 3.43] : [1.02, 0.74, 2.3])[1];
+    if (on('drl')) deco('drl', drawDrl, { y: hy }, (t) => { const m = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }); m.color.setScalar(1.6); own.push(m); return m; });
+  }
+  if (ch) {
+    const fz = morphPoint(id, [0, 0.5, A.fa])[2];
+    if (on('fender')) { const m = cc('fender') ? tint(cc('fender')) : cfg.fender === 'chrome' ? chrome() : cfg.fender === 'black' ? black() : x.paintPlain, L = []; for (const s of [1, -1]) for (const z of [fz, ...A.ra]) { const g = new THREE.TorusGeometry(0.62, 0.035, 8, 26, Math.PI); g.scale(1, 1, 2.2); g.rotateY(Math.PI / 2); g.translate(s * (z === fz ? A.side - 0.03 : 1.2), 0.52, z); L.push(g); } put(ch, L, m, false); }
+    if (on('step')) { const led = cfg.step === 'led', L = [], G = []; for (const s of [1, -1]) { const len = A.step[1] - A.step[0], z = (A.step[0] + A.step[1]) / 2 - (us ? 0 : 0.95) - (us ? 0.1 : 0); L.push(box(0.2, 0.05, len, s * 1.2, 0.42, z), box(0.16, 0.05, len * 0.8, s * 1.16, 0.74, z)); G.push(box(0.02, 0.02, len, s * 1.29, 0.46, z), box(0.02, 0.02, len * 0.8, s * 1.23, 0.78, z)); } put(ch, L, cc('step') && !led ? tint(cc('step'), 0.6) : cfg.step === 'chrome' ? chrome() : black(), false); if (led) put(ch, G, glow(cc('step') || 0x66d9ff, 3.5), false); }
+    if (on('mudflap')) { const t = flapTex(cfg.mudflap, cc('mudflap')); own.push(t); const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.8, side: THREE.DoubleSide }); own.push(m); const L = [], zb = Math.min(...A.ra) - 0.72; for (const s of [1, -1]) L.push(box(0.62, 0.62, 0.02, s * 0.95, 0.5, zb)); put(ch, L, m, false); if (cfg.mudflap === 'chrome') put(ch, [box(0.62, 0.07, 0.03, 0.95, 0.22, zb), box(0.62, 0.07, 0.03, -0.95, 0.22, zb)], chrome(), false); }
+    if (on('sidepipe')) { const m = cc('sidepipe') ? tint(cc('sidepipe'), 0.95, 0.15) : cfg.sidepipe === 'ti' ? M({ color: 0x6f7ad6, metalness: 1, roughness: 0.16, iridescence: 1, iridescenceIOR: 1.6 }) : chrome(), L = [], n = cfg.sidepipe === 'quad' ? 2 : 1, z = us ? -0.2 : -1.0; for (const s of [1, -1]) for (let i = 0; i < n; i++) { L.push(cyl(0.065, 0.065, 1.1, s * 1.16, 0.4 + i * 0.16, z, 'z'), cyl(0.085, 0.065, 0.22, s * 1.22, 0.4 + i * 0.16, z - 0.62, 'z')); } put(ch, L, m, false); }
+    if (on('wheelglow')) { const c = cc('wheelglow') || { blue: '#1f8bff', red: '#ff2a2a', green: '#2bff88', rainbow: '#ff0000' }[cfg.wheelglow], m = new THREE.MeshBasicMaterial({ color: c, toneMapped: false }); own.push(m); m.color.multiplyScalar(1.5); if (cfg.wheelglow === 'rainbow' && !cc('wheelglow')) out.rainbow.push(m); const g = new THREE.TorusGeometry(0.285, 0.012, 6, 48); g.rotateY(Math.PI / 2); geos.push(g); for (const w of x.wheels) { const r = new THREE.Mesh(g, m); r.position.x = w.out * 0.93; r.userData.extra = true; w.g.add(r); } }
+  }
+  // ---- 拖車 ----
+  const T = x.T; if (T) {
+    const tt = cfg.trailerType || 'box', top = tt === 'box' ? 4.16 : tt === 'dump' ? 3.3 : 1.46;
+    if (on('trailerfin')) { const m = cc('trailerfin') ? tint(cc('trailerfin')) : cfg.trailerfin === 'gt' ? carbon() : x.paintPlain, z = -12.75, L = cfg.trailerfin === 'gt' ? [box(2.5, 0.06, 0.6, 0, top + 0.75, z, -0.2), box(0.05, 0.4, 0.7, 1.25, top + 0.75, z), box(0.05, 0.4, 0.7, -1.25, top + 0.75, z), box(0.07, 0.75, 0.2, 0.7, top + 0.37, z), box(0.07, 0.75, 0.2, -0.7, top + 0.37, z)] : [box(2.5, 0.05, 0.75, 0, top - 0.05, z - 0.35, 0.18), ...(tt === 'box' ? [box(0.05, 2.6, 0.6, 1.22, 2.78, z - 0.3, 0, 0.14), box(0.05, 2.6, 0.6, -1.22, 2.78, z - 0.3, 0, -0.14)] : [])]; put(T, L, m, false); }
+    if (on('trailerled')) { const c = cc('trailerled') || { white: '#ffffff', amber: '#ffa020', blue: '#2f8cff', rainbow: '#ff0000' }[cfg.trailerled], m = new THREE.MeshBasicMaterial({ color: c, toneMapped: false }); own.push(m); m.color.multiplyScalar(2.2); if (cfg.trailerled === 'rainbow' && !cc('trailerled')) out.rainbow.push(m); const L = []; for (const s of [1, -1]) { L.push(box(0.05, 0.05, 13.55, s * 1.3, 1.46, -5.92)); if (tt !== 'flat') L.push(box(0.05, 0.05, tt === 'box' ? 13.55 : 13.2, s * 1.3, top - 0.04, tt === 'box' ? -5.92 : -6.04), box(0.05, top - 1.5, 0.05, s * 1.3, (top + 1.46) / 2, tt === 'box' ? -12.68 : -12.64)); } L.push(box(2.6, 0.05, 0.05, 0, 1.46, -12.75)); if (tt === 'box') L.push(box(2.6, 0.05, 0.05, 0, top - 0.04, -12.75)); put(T, L, m, false); }
+    if (on('trailersign')) { const t = signTex(cfg.trailersign); own.push(t); const m = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 1.1, roughness: 0.5 }); own.push(m); put(T, [box(1.3, 0.3, 0.06, 0, 1.28, -12.95)], black(), false); const g = new THREE.PlaneGeometry(1.24, 0.25); g.rotateY(Math.PI); g.translate(0, 1.28, -12.985); geos.push(g); const q = new THREE.Mesh(g, m); q.userData.extra = true; T.add(q); }
+  }
+  return out;
+}
+// 每一格：跟大燈一起亮的、警示燈閃、彩虹變色
+export function tickExtras(ex, head, time) {
+  if (!ex) return;
+  for (const m of ex.head || []) m.emissiveIntensity = head ? 6 : 0.12;
+  for (const [m, s] of ex.beacons) { const p = (time * 1.6 + (s > 0 ? 0 : 0.5)) % 1; m.emissiveIntensity = p < 0.12 || (p > 0.2 && p < 0.32) ? 9 : 0.4; }
+  for (const m of ex.rainbow) m.color.setHSL((time * 0.35) % 1, 1, 0.55).multiplyScalar(1.5);
+}
+const tex = (w, h, f) => { const c = makeCanvas(w, h), g = c.getContext('2d'); f(g, w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+const flagTex = (id) => tex(256, 160, (g, w, h) => { if (id === 'check') for (let i = 0; i < 8; i++) for (let j = 0; j < 5; j++) { g.fillStyle = (i + j) % 2 ? '#111' : '#f5f5f5'; g.fillRect(i * 32, j * 32, 32, 32); } else { g.fillStyle = id === 'xc' ? '#111317' : '#1d3fbf'; g.fillRect(0, 0, w, h); g.fillStyle = id === 'xc' ? '#f0b432' : '#ffe14a'; if (id === 'xc') { g.font = '900 italic 96px "Arial Black"'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('XC', w / 2, h / 2 + 6); } else { g.beginPath(); [[150, 12], [80, 92], [124, 92], [100, 150], [180, 66], [134, 66]].forEach(([x, y]) => g.lineTo(x, y)); g.fill(); } } });
+const flapTex = (id, c) => tex(128, 128, (g, w, h) => { g.fillStyle = c || (id === 'flame' ? '#1a0d08' : '#0f1012'); g.fillRect(0, 0, w, h); if (id === 'xc') { g.fillStyle = '#f0b432'; g.font = '900 italic 56px "Arial Black"'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('XC', 64, 66); } else if (id === 'flame') for (const [cl, k] of [['#ff5a00', 1], ['#ffc400', 0.62]]) { g.fillStyle = cl; g.beginPath(); g.moveTo(8, 128); for (let i = 0; i <= 6; i++) { g.lineTo(8 + i * 18.6 - 6, 128 - (40 + (i * 37 % 50)) * k); g.lineTo(8 + i * 18.6 + 4, 128 - 22 * k); } g.lineTo(120, 128); g.fill(); } });
+const signTex = (id) => tex(512, 104, (g, w, h) => { g.fillStyle = id === 'safe' ? '#b3120c' : '#0b0d10'; g.fillRect(0, 0, w, h); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = id === 'safe' ? '#fff' : '#ffc233'; if (id === 'xc') { g.font = '900 italic 84px "Arial Black"'; g.fillText('★ XC ★', w / 2, h / 2 + 4); } else if (id === 'safe') { g.font = '900 66px "Microsoft JhengHei",sans-serif'; g.fillText('保持距離 以策安全', w / 2, h / 2 + 2, 490); } else for (const s of [1, -1]) for (let i = 0; i < 4; i++) { const x = w / 2 + s * (40 + i * 52); g.beginPath(); g.moveTo(x, 16); g.lineTo(x + s * 34, 52); g.lineTo(x, 88); g.lineTo(x + s * 14, 52); g.fill(); } });

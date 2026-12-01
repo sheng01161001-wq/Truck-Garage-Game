@@ -2,6 +2,7 @@
 // v69（10 人）：近的幾台畫完整、其他用輕量車、太遠只留名字；一次只做一台；名字牌不疊在一起
 import * as THREE from 'three';
 import { buildRig, setTruckLights } from './truck.js';
+import { tickExtras } from './extras.js';
 import { buildProxy } from './proxyTruck.js';
 import { FLAG } from './net.js';
 
@@ -51,11 +52,11 @@ export function createRemotes(scene, low = false) {
     if (g.proxy) { g.lights(L); return; }
     g.cab.rotation.set(0, 0, s[9]); g.trailerBody.rotation.set(0, 0, s[9] * 0.3);
     r.wheel += s[5] * dt / RW; for (const w of g.spins) w.rotation.x = r.wheel; for (const w of g.trailerSpins) w.rotation.x = r.wheel; for (const w of g.front) w.rotation.y = s[6];
-    setTruckLights(L, g.mats);
+    setTruckLights(L, g.mats); tickExtras(g.extras, L.head, time);
     const bk = L.head ? Math.min(1, night * 1.1) : 0, ahead = (cam.position.x - s[0]) * Math.sin(s[3]) + (cam.position.z - s[2]) * Math.cos(s[3]) > 3; // 我在它前面時光束調淡，不會整片白
     for (const b of g.beams) { b.visible = bk > 0.02; b.material.opacity = b.userData.base * bk * (ahead && b.userData.base < 0.3 ? 0.18 : 1); }
     if (g.chameleon) { const c = new THREE.Color().setHSL((time * 0.08) % 1, 0.85, 0.5); g.paint.color.copy(c); g.paintPlain.color.copy(c); }
-    if (g.rainbowGlow) g.glowMat.color.setHSL((time * 0.5) % 1, 1, 0.55);
+    if (g.glowMat) { g.glowMat.opacity = 0.3 + 0.6 * night; if (g.rainbowGlow) { g.glowMat.color.setHSL((time * 0.5) % 1, 1, 0.55); g.glowMat.userData.tube.color.copy(g.glowMat.color); } }
   }
   // 名字牌：近的先放，後面的如果會疊到就往上移；移不開就先不顯示
   const _v = new THREE.Vector3();

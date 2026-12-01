@@ -22,7 +22,7 @@ export const NEW_CATALOG = {
   tireSpec: { title: '輪胎規格（胎壁）', items: [
     { id: 'std', name: '315/80 R22.5 一般', icon: '⚫', price: 0 }, { id: 'white', name: '315/80 R22.5 白圈胎', icon: '⚪', price: 180 }, { id: 'red', name: '315/80 R22.5 紅線胎', icon: '🔴', price: 180 } ] },
   rearWheel: { title: '後輪配置', items: [
-    { id: 'dual', name: '雙胎（每邊兩條）', icon: '🛞', price: 0 }, { id: 'wide', name: '寬單胎 455（省油 3%）', icon: '⭕', price: 800 } ] },
+    { id: 'dual', name: '雙胎（每邊兩條）', icon: '⚙️', price: 0 }, { id: 'wide', name: '寬單胎 455（省油 3%）', icon: '⭕', price: 800 } ] },
 };
 export const NEW_KEYS = Object.keys(NEW_CATALOG);
 // A～F 分類（舊零件全部都在，只是換位置）
@@ -43,5 +43,5 @@ export function perf(t) {
 export const HP = { e450: 750, e550: 900, e650: 1050 };
 export function summary(t) {
   const p = perf(t);
-  return { hp: Math.round((HP[t.engine] || 750) * p.power), gears: t.gbx === 'g14' ? 14 : 12, axle: t.cabStyle === 'us' ? '6×4 雙後軸' : '4×2 單後軸', susp: t.suspension === 'air' ? '氣壓懸吊' : '鋼板彈簧', brake: t.brakes === 'ceramic' ? '陶瓷碟煞' : '鼓式煞車', fuel: Math.round((p.fuel - 1) * 100) };
+  return { hp: Math.round((HP[t.engine] || 750) * p.power), gears: t.gbx === 'g14' ? 14 : 12, axle: /^us/.test(t.cabStyle) ? '6×4 雙後軸' : '4×2 單後軸', susp: t.suspension === 'air' ? '氣壓懸吊' : '鋼板彈簧', brake: t.brakes === 'ceramic' ? '陶瓷碟煞' : '鼓式煞車', fuel: Math.round((p.fuel - 1) * 100) };
 }

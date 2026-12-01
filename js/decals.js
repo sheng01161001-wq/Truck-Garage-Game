@@ -47,13 +47,13 @@ function decalGeo(R, cx, cy) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); g.computeVertexNormals(); return g;
 }
 // key＝快取名稱；pick(mesh)＝要不要算進表面；tex＝文字貼圖；X、Y＝滑桿（-0.45～0.45）
-export function makeDecal({ key, root, pick, dir, tex, X, Y }) {
+export function makeDecal({ key, root, pick, dir, tex, X, Y, mat }) {
   const meshes = []; if (!FIELDS.has(key)) root.traverse((o) => { if (o.isMesh && pick(o)) meshes.push(o); });
   const R = depthField(key, meshes, root, dir); if (!R.top) return null;
   // 高度用「沒裝改裝件」的車高算，裝上導流罩時文字才不會自己往上跑
   const bk = key + '|base', plain = []; if (!FIELDS.has(bk)) root.traverse((o) => { if (o.isMesh && pick(o) && !/^(euro|us)__/.test(o.name)) plain.push(o); });
   const H = depthField(bk, plain, root, dir).top || R.top;
-  const g = decalGeo(R, X * 2.4 * (dir > 0 ? 1 : -1), H * (0.5 - Y)); if (!g) return null;
-  const m = new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.45, metalness: 0.15, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.12, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const g = decalGeo(R, X * 2.4 * (dir > 0 ? 1 : -1), typeof Y === 'object' ? Y.y : H * (0.5 - Y)); if (!g) return null;
+  const m = mat || new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.45, metalness: 0.15, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.12, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   const mesh = new THREE.Mesh(g, m); mesh.renderOrder = 5; mesh.userData.noAO = true; mesh.receiveShadow = true; return mesh;
 }

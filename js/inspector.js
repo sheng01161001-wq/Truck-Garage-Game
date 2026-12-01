@@ -90,9 +90,9 @@ export function createInspector(x) {
   function renderCard() {
     const p = PARTS.find((q) => q.id === I.sel), cfg = getCfg(); card.classList.toggle('hidden', !p || !I.on); if (!p) return;
     card.innerHTML = `<div class="ip-head"><b>${p.name}</b><button data-i="unsel" title="關閉">✕</button></div><small>${p.groupName}</small><p>${p.desc}</p>
-      <div class="ip-spec"><span>目前規格</span><b>${p.spec(cfg, cfg.cabStyle)}</b></div>
+      <div class="ip-spec"><span>目前規格</span><b>${p.spec(cfg, /^us/.test(cfg.cabStyle) ? 'us' : 'euro')}</b></div>
       <div class="ip-row"><button data-i="zoom">🔍 放大看</button><button data-i="solo" class="${I.solo === p.id ? 'active' : ''}">${I.solo === p.id ? '取消單獨看' : '只看這個'}</button><button data-i="hide">${I.hidden.has(p.id) ? '顯示' : '隱藏'}</button></div>
-      ${p.cat ? `<div class="ip-lab">升級選項</div>${cardsHtml(p.cat)}${S.pending && S.pending.cat === p.cat ? '<button class="ip-buy" data-i="buy">買下來！</button>' : ''}` : '<div class="ip-none">這個零件目前沒有升級選項</div>'}`;
+      ${p.cat ? `<div class="ip-lab">升級選項</div>${cardsHtml(p.cat)}${x.isPending(p.cat) ? '<button class="ip-buy" data-i="buy">買下來！</button>' : ''}` : '<div class="ip-none">這個零件目前沒有升級選項</div>'}`;
   }
   function act(a) {
     click();

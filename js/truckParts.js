@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { MODELS } from './modelLoader.js';
 import { withAO, upgradePaint, interiorTint, contactShadow, PAINT_NAME } from './truckMaterials.js';
+import { isUS, cabModel, morphPoint, kitGeo } from './cabVariants.js';
+import { rimGeo, rimBack } from './rims.js';
 import { addCabDetail, cabMaterial } from './cabDetail.js';
 import { KIT_ON, KIT_ON_CAB, SIDE_COLORS, AMBIENT_COLORS, rimMaterial } from './truckCustomization.js';
 
@@ -10,14 +12,31 @@ export const REAL_SPEC = {
   euro: { off: 2.45, front: 2.54, rearAxle: -2.65, frontAxle: 0.95, eye: [0.66, 2.44, 0.92], mirror: [1.45, 2.45, 2.3], head: [1.02, 0.74, 2.3], dash: [1.98, 1.72, 1.1], wipers: { wipL: [0.1, 1.84, 2.365, -1], wipR: [-0.625, 1.84, 2.335, -1] }, len: 6.0 },
   us: { off: 2.75, front: 3.78, rearAxle: -2.41, frontAxle: 2.75, eye: [0.52, 2.24, 0.52], mirror: [1.25, 2.08, 1.65], head: [0.92, 1.14, 3.43], dash: [1.94, 1.28, 0.92], wipers: { wipL: [0.2, 1.82, 1.76, -1], wipR: [-0.2, 1.82, 1.76, 1] }, len: 7.8 },
 };
-export const realKey = (cfg) => (cfg.cabStyle === 'us' ? 'us' : 'euro');
+export const realKey = (cfg) => (isUS(cfg) ? 'us' : 'euro');
+// 變形後的參考位置（v71 車頭款式）
+function specOf(cfg) {
+  const s = REAL_SPEC[realKey(cfg)], id = cfg.cabStyle, M = (a) => morphPoint(id, a), d = M([0, s.dash[0], s.dash[1]]), wip = {};
+  for (const [k, a] of Object.entries(s.wipers)) wip[k] = M(a);
+  return { ...s, eye: M(s.eye), mirror: M(s.mirror), head: M(s.head), dash: [d[1], d[2], s.dash[2]], wipers: wip, front: M([0, 1.2, s.front])[2], frontAxle: M([1, 0.5, s.frontAxle])[2] };
+}
+// v71 換輪框：把原本的輪框、螺帽拿掉，裝上程式做的立體輪框
+const RIM_PART = /^(Rim|Rim_Alu|Nut|Hub|Bolt|Chrome)$/;
+function rimFit(meshes, side) { // 輪框外緣半徑、最外面的 x
+  const b = new THREE.Box3(), v = new THREE.Vector3(-9, 0, 0); let r = 0; for (const o of meshes) if (/^Rim/.test(o.material.name)) { o.geometry.computeBoundingBox(); b.copy(o.geometry.boundingBox); r = Math.max(r, b.max.y, b.max.z, -b.min.y, -b.min.z); v.x = Math.max(v.x, side > 0 ? b.max.x : -b.min.x); }
+  return { r: r || 0.3, x: v.x > -9 ? v.x : 0.15 };
+}
+function putRim(g, meshes, side, style, mat, dark) {
+  const f = rimFit(meshes, side), m = new THREE.Mesh(rimGeo(style), mat), b = new THREE.Mesh(rimBack(), dark); m.scale.setScalar(f.r); m.castShadow = m.receiveShadow = true; b.scale.setScalar(f.r);
+  m.position.x = side * (f.x - 0.01); b.position.x = side * (f.x - f.r * 0.6); if (side < 0) m.rotation.y = Math.PI; g.add(m, b); return side * f.x;
+}
 const cloneMesh = (o, mat) => { const n = new THREE.Mesh(o.geometry, mat || o.material); n.name = o.name; n.position.copy(o.position); n.quaternion.copy(o.quaternion); n.scale.copy(o.scale); n.castShadow = o.castShadow; n.receiveShadow = true; return n; };
 
 // 車頭。x：{ cfg, m（遊戲共用燈材質等）, paintMat, own, geos, tractor, C, front, spins, windshield, wipers, spots, beams, screenMats, setWheel }
 export function applyRealTruck(x) {
-  const { cfg, m, own, tractor, C } = x, key = realKey(cfg), sp = REAL_SPEC[key], src = MODELS[key], off = sp.off;
+  const { cfg, m, own, tractor, C } = x, key = realKey(cfg), sp = specOf(cfg), src = cabModel(cfg.cabStyle), off = sp.off, wheels = [];
   const paint = upgradePaint(x.paintMat), rim0 = rimMaterial(cfg, x.base), rim = rim0 && withAO(rim0, 1);
   if (rim) own.push(rim);
+  const style = cfg.rimStyle && cfg.rimStyle !== 'std' ? cfg.rimStyle : null, rimM = style && (rim || withAO(new THREE.MeshPhysicalMaterial({ color: 0xd9dde1, metalness: 1, roughness: 0.2, envMapIntensity: 1.2, side: THREE.DoubleSide }), 1)), darkM = style && new THREE.MeshStandardMaterial({ color: 0x2b2e31, roughness: 0.45, metalness: 0.8 }); if (style) { own.push(darkM); if (!rim) own.push(rimM); rimM.side = THREE.DoubleSide; }
   const chromeB = cfg.bumper === 'chromeb' || cfg.c_bumper ? withAO(new THREE.MeshPhysicalMaterial({ color: cfg.c_bumper || 0xffffff, metalness: cfg.bumper === 'chromeb' ? 1 : 0.45, roughness: cfg.bumper === 'chromeb' ? 0.05 : 0.3, clearcoat: cfg.bumper === 'chromeb' ? 0 : 1, envMapIntensity: 1.4 }), 0.8) : null; if (chromeB) own.push(chromeB);
   const tank = cfg.tanks === 'chrome' || cfg.c_tanks ? withAO(new THREE.MeshPhysicalMaterial({ color: cfg.c_tanks || 0xffffff, metalness: cfg.tanks === 'chrome' ? 1 : 0.7, roughness: cfg.tanks === 'chrome' ? 0.05 : 0.28, envMapIntensity: 1.4 }), 0.8) : null; if (tank) own.push(tank);
   // v59：車架、水箱護罩、胎壁
@@ -53,7 +72,9 @@ export function applyRealTruck(x) {
       const g = new THREE.Group(); g.name = nd.name; g.position.copy(nd.position); g.rotation.order = 'YXZ';
       const rear = !nd.name.startsWith('Wheel_1'), wide = rear && cfg.rearWheel === 'wide', side = nd.name.endsWith('Left') ? 1 : -1; // v59：後輪寬單胎＝用單胎模型加寬
       const nd2 = wide ? src.children.find((q) => q.name === 'Wheel_1_' + (side > 0 ? 'Left' : 'Right')) || nd : nd;
-      (nd2.isMesh ? [nd2] : nd2.children).forEach((o) => { if (o.isMesh) { const c = cloneMesh(o, matOf(o)); if (nd2.isMesh) c.position.set(0, 0, 0); if (wide) { c.scale.x *= 1.45; c.position.x -= side * 0.07; } g.add(c); } });
+      const parts = (nd2.isMesh ? [nd2] : nd2.children).filter((o) => o.isMesh);
+      parts.forEach((o) => { if (!(style && RIM_PART.test(o.material.name))) { const c = cloneMesh(o, matOf(o)); if (nd2.isMesh) c.position.set(0, 0, 0); if (wide) { c.scale.x *= 1.45; c.position.x -= side * 0.07; } g.add(c); } });
+      const outX = style ? putRim(g, parts, side, style, rimM, darkM) : side * rimFit(parts, side).x; wheels.push({ g, out: outX });
       addRing(g, side * (wide ? 0.17 : 0.158));
       chG.add(g); x.spins.push(g); if (nd.name.startsWith('Wheel_1')) x.front.push(g);
     } else if (nd.name === 'Steering_Wheel') {
@@ -78,7 +99,7 @@ export function applyRealTruck(x) {
   const kitMat = (n) => ({ PAINT: x.kitPaint, lamp_bar: m.bar, lamp_mark: m.marker, lamp_side: m.side }[n]);
   for (const o of MODELS.kits.children) {
     const [k, kit] = o.name.split('__'); if (k !== key || !KIT_ON[kit] || !KIT_ON[kit](cfg)) continue;
-    const c = cloneMesh(o, kitMat(o.material.name) && o.material.name !== 'PAINT' ? kitMat(o.material.name) : kitC[kit] || kitMat(o.material.name)); (KIT_ON_CAB.has(kit) ? cabG : chG).add(c);
+    const c = cloneMesh(o, kitMat(o.material.name) && o.material.name !== 'PAINT' ? kitMat(o.material.name) : kitC[kit] || kitMat(o.material.name)); c.geometry = kitGeo(cfg.cabStyle, o); (KIT_ON_CAB.has(kit) ? cabG : chG).add(c);
   }
   // 氣氛燈：儀表板下緣、兩邊門板的燈條
   const amb = cfg.ambient !== 'off' && cfg.c_ambient ? cfg.c_ambient : AMBIENT_COLORS[cfg.ambient];
@@ -93,14 +114,15 @@ export function applyRealTruck(x) {
     const bz = key === 'us' ? -1.2 : -0.42, by = key === 'us' ? 2.2 : 2.5, hb = new THREE.BoxGeometry(0.2, 0.14, 0.07), lb = new THREE.BoxGeometry(0.17, 0.11, 0.012), br = new THREE.BoxGeometry(0.03, 0.1, 0.16); x.geos.push(hb, lb, br);
     for (const s of [1, -1]) { const h = new THREE.Mesh(hb, m.black), l = new THREE.Mesh(lb, m.work), k = new THREE.Mesh(br, m.black); h.position.set(s * 0.72, by, bz); h.rotation.x = -0.3; l.position.set(0, 0, -0.04); h.add(l); k.position.set(s * 0.72, by - 0.02, bz + 0.1); cabG.add(h, k); }
   }
-  x.geos.push(...addCabDetail(cabG, key, sp));
+  const n0 = cabG.children.length; x.geos.push(...addCabDetail(cabG, key, REAL_SPEC[key]));
+  for (const c of cabG.children.slice(n0)) c.position.fromArray(morphPoint(cfg.cabStyle, c.position.toArray())); // 小物跟著變形後的車頭走
   // 大燈光移到模型的大燈
   const [hx, hy, hz] = sp.head;
   x.spots.forEach((s, i) => { const sx = x.spots.length === 1 ? 0 : i ? -1 : 1; s.position.set(sx * hx, hy, hz + off + 0.08); s.target.position.set(sx * 1.5, 0, hz + off + 30); });
   x.beams.forEach((b, i) => { if (i < 2) b.position.set((i ? -1 : 1) * hx, hy, hz + off + 0.12); else b.position.z = hz + off + 13; });
   const cs = contactShadow(2.5, sp.len); cs.position.set(0, 0.02, off + (sp.front + sp.rearAxle - 0.7) / 2); tractor.add(cs); x.geos.push(cs.geometry);
   const V = (a, s = 1) => new THREE.Vector3(a[0] * s, a[1], a[2] + off);
-  return { camLocal: V(sp.eye), mirrorLocal: [V(sp.mirror), V(sp.mirror, -1)], frontZ: sp.front + off + 0.1, wheelbase: sp.frontAxle - sp.rearAxle, rimMat: rim, chG, cabG };
+  return { camLocal: V(sp.eye), mirrorLocal: [V(sp.mirror), V(sp.mirror, -1)], frontZ: sp.front + off + 0.1, wheelbase: sp.frontAxle - sp.rearAxle, rimMat: rim, chG, cabG, wheels };
 }
 
 // 拖車。t：{ cfg, m, type, sideMat, plainMat, own, geos, trailer, T, tSpins, rim }。回傳載貨群組（沒有就 null）
@@ -117,9 +139,11 @@ export function buildRealTrailer(t) {
   }
   // 三軸輪子：用車頭模型的真實單胎（胎紋、胎側、輪框、螺絲、煞車盤）
   const rim = rimMaterial(cfg, t.base); if (rim) { withAO(rim, 1); t.own.push(rim); }
+  const style = cfg.rimStyle && cfg.rimStyle !== 'std' ? cfg.rimStyle : null, rimM = style && (rim || withAO(new THREE.MeshPhysicalMaterial({ color: 0xd9dde1, metalness: 1, roughness: 0.2, envMapIntensity: 1.2, side: THREE.DoubleSide }), 1)), darkM = style && new THREE.MeshStandardMaterial({ color: 0x2b2e31, roughness: 0.45, metalness: 0.8 }); if (style) { t.own.push(darkM); if (!rim) t.own.push(rimM); rimM.side = THREE.DoubleSide; }
   for (const z of [-9.4, -10.7, -12.0]) for (const side of ['Left', 'Right']) {
     const nd = MODELS.euro.children.find((c) => c.name === 'Wheel_1_' + side), g = new THREE.Group(); g.position.set(side === 'Left' ? 1.04 : -1.04, 0.52, z);
-    (nd.isMesh ? [nd] : nd.children).forEach((o) => { if (o.isMesh) { const c = cloneMesh(o, rim && o.material.name === 'Rim' ? rim : o.material); if (nd.isMesh) c.position.set(0, 0, 0); g.add(c); } });
+    const parts = (nd.isMesh ? [nd] : nd.children).filter((o) => o.isMesh); parts.forEach((o) => { if (!(style && RIM_PART.test(o.material.name))) { const c = cloneMesh(o, rim && o.material.name === 'Rim' ? rim : o.material); if (nd.isMesh) c.position.set(0, 0, 0); g.add(c); } });
+    const sd = side === 'Left' ? 1 : -1, outX = style ? putRim(g, parts, sd, style, rimM, darkM) : sd * rimFit(parts, sd).x; if (t.wheels) t.wheels.push({ g, out: outX });
     trailer.add(g); t.tSpins.push(g);
   }
   const cs = contactShadow(2.5, 13.6); cs.position.set(0, 0.018, -5.9); trailer.add(cs); t.geos.push(cs.geometry);

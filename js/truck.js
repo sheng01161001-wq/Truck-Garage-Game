@@ -9,6 +9,8 @@ import { paintAtlas } from './truckCustomization.js';
 import { drawSticker, paintOverlay } from './stickers.js';
 import { drawLettering, makeGrad, tintGrad } from './lettering.js';
 import { makeDecal } from './decals.js';
+import { isUS } from './cabVariants.js';
+import { addExtras } from './extras.js';
 import { applyRealTruck, buildRealTrailer, realKey } from './truckParts.js';
 import { treadTex, rimTex, plateTex, woodTex, gravelTex, drawGrime, stripeTex } from './textures.js';
 
@@ -328,6 +330,21 @@ function cutoffTexture() {
   });
   return cutTex;
 }
+// v70 底盤燈：從車底往外慢慢散開、邊緣柔和（不是一塊長方形）。車底中間暗一點，兩側燈管下面最亮
+let GLOW_TEX = null;
+function glowTexture() {
+  if (GLOW_TEX) return GLOW_TEX;
+  const W = 128, H = 256, cv = makeCanvas(W, H), g = cv.getContext('2d'), d = g.createImageData(W, H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const u = Math.abs((x + 0.5) / W * 2 - 1), v = Math.abs((y + 0.5) / H * 2 - 1); // 0＝中心、1＝貼圖邊
+    const dx = Math.max(0, u - 0.36), dy = Math.max(0, v - 0.66) * 1.7, r = Math.hypot(dx, dy) / 0.6;
+    let k = Math.exp(-r * r * 4.2) * (r < 1 ? 1 - r * r * r : 0); // 往外散開，到邊剛好是 0
+    k *= 0.62 + 0.38 * Math.exp(-((u - 0.36) ** 2) / 0.02) * (v < 0.72 ? 1 : 0.6); // 燈管正下方最亮
+    k *= 0.94 + 0.06 * Math.sin(v * 40) * (u < 0.5 ? 1 : 0);
+    const i = (y * W + x) * 4; d.data[i] = d.data[i + 1] = d.data[i + 2] = 255; d.data[i + 3] = Math.round(255 * Math.max(0, Math.min(1, k)));
+  }
+  g.putImageData(d, 0, 0); GLOW_TEX = new THREE.CanvasTexture(cv); GLOW_TEX.colorSpace = THREE.SRGBColorSpace; SHARED.add(GLOW_TEX); return GLOW_TEX;
+}
 // v32：大燈光錐、路面光斑的漸層貼圖
 const BEAM_TEX = {};
 function beamTexture(kind) {
@@ -363,7 +380,7 @@ export function buildRig(cfg, dirt = 0, opt = {}) {
     s.redraw(dirt); own.push(tex); surfaces.push(s); return s;
   };
 
-  const US = cfg.cabStyle === 'us';
+  const US = isUS(cfg);
   const cham = cfg.paint === 'chameleon';
   // v46：寫實模型（彩繪、自訂貼圖也都畫在寫實模型上，不會再退回方塊車）；只有玩家在設定選「簡單模型」才用程式畫的
   const RS = glbOn && MODELS[realKey(cfg)] && MODELS.kits && MODELS.euro ? realKey(cfg) : null;
@@ -685,7 +702,7 @@ export function buildRig(cfg, dirt = 0, opt = {}) {
   const spots = [];
   const hz = US ? 6.05 : 5.42, hy = US ? 1.95 : 1.6;
   for (const sx of LOW_LIGHTS ? [0] : [1, -1]) { // v51：手機兩顆大燈合成一盞
-    const sp = new THREE.SpotLight(headC || 0xfff2dd, 0, 90, 0.5, 0.55, 1.2);
+    const sp = new THREE.SpotLight(headC || 0xfff2dd, 0, 90, 0.5, 0.55, 0.75); // v71：衰減放慢、亮度降低，近的東西不會爆白
     sp.position.set(sx * 0.9, hy, hz); sp.target.position.set(sx * 1.5, 0, hz + 30);
     sp.userData.keep = sp.target.userData.keep = true; sp.map = cutoffTexture();
     C.add(sp, sp.target); spots.push(sp);
@@ -721,17 +738,22 @@ export function buildRig(cfg, dirt = 0, opt = {}) {
   }
 
   // 底盤燈
-  let glowMat = null, glowLight = null;
+  let glowMat = null, glowLight = null, glowPad = null;
   if (cfg.glow !== 'off') {
-    glowMat = new THREE.MeshBasicMaterial({ color: cfg.c_glow || GLOW_COLORS[cfg.glow], transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending });
+    glowMat = new THREE.MeshBasicMaterial({ color: cfg.c_glow || GLOW_COLORS[cfg.glow], map: glowTexture(), transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
     own.push(glowMat);
-    const gg = new THREE.PlaneGeometry(3.4, 8); geos.push(gg);
-    const g = new THREE.Mesh(gg, glowMat); g.rotation.x = -Math.PI / 2; g.position.set(0, 0.06, 2); g.userData.keep = true; tractor.add(g);
+    // 光斑比車子大一圈，邊緣散掉；車側下面再放細燈管（看得到光從哪裡來）
+    const tubeM = new THREE.MeshBasicMaterial({ color: cfg.c_glow || GLOW_COLORS[cfg.glow], toneMapped: false }); own.push(tubeM); glowMat.userData.tube = tubeM;
+    glowPad = (parent, w, len, z, tubeLen, tubeX, tubeY) => {
+      const gg = new THREE.PlaneGeometry(w, len); geos.push(gg); const g = new THREE.Mesh(gg, glowMat); g.rotation.x = -Math.PI / 2; g.position.set(0, 0.04, z); g.renderOrder = 2; g.userData.keep = g.userData.noAO = true; parent.add(g);
+      const tg = new THREE.CylinderGeometry(0.018, 0.018, tubeLen, 6); tg.rotateX(Math.PI / 2); geos.push(tg); for (const sx of [1, -1]) { const t = new THREE.Mesh(tg, tubeM); t.position.set(sx * tubeX, tubeY, z); t.userData.keep = true; parent.add(t); }
+    };
+    glowPad(tractor, 6.4, US ? 13.6 : 11.2, US ? 2.6 : 2.1, US ? 4.2 : 3.0, 0.95, 0.42);
     glowLight = LOW_LIGHTS ? new THREE.Object3D() : new THREE.PointLight(cfg.c_glow || GLOW_COLORS[cfg.glow], 25, 10, 1.6); glowLight.position.set(0, 0.45, 2); glowLight.userData.keep = true; tractor.add(glowLight);
   }
 
   // ================= v45：換成寫實卡車模型 =================
-  let chG = null, cabG = null;
+  let chG = null, cabG = null, realWheels = [];
   m.tail.color.set(cfg.taillight === 'smoke' ? 0x120202 : cfg.c_taillight ? shade(cfg.c_taillight, -0.6) : 0x5a0000); m.tail.emissive.set(cfg.c_taillight || 0xff0004); m.tail.userData.k = cfg.taillight === 'bright' ? 1.8 : cfg.taillight === 'smoke' ? 0.75 : 1; // v59 尾燈
   let wheelbase = 3.8, frontZ = US ? 6.6 : 5.7, mirrorLocal = US ? [new THREE.Vector3(1.5, 3.4, 3.2), new THREE.Vector3(-1.5, 3.4, 3.2)] : [new THREE.Vector3(1.45, 3.3, 5.1), new THREE.Vector3(-1.45, 3.3, 5.1)];
   if (RS) {
@@ -739,7 +761,7 @@ export function buildRig(cfg, dirt = 0, opt = {}) {
     for (const ch of [...tractor.children]) if (ch !== cab && !ch.userData.keep) tractor.remove(ch);
     for (const ch of [...C.children]) if (!ch.userData.keep) C.remove(ch);
     front.length = spins.length = windshield.length = wipers.length = 0;
-    ({ camLocal, mirrorLocal, frontZ, wheelbase, rimMat, chG, cabG } = applyRealTruck({ cfg, m, base, paintMat: paint, kitPaint: paintPlain, own, geos, tractor, C, front, spins, windshield, wipers, spots, beams, screenMats, setWheel: (w) => { steeringWheel = w; } }));
+    ({ camLocal, mirrorLocal, frontZ, wheelbase, rimMat, chG, cabG, wheels: realWheels } = applyRealTruck({ cfg, m, base, paintMat: paint, kitPaint: paintPlain, own, geos, tractor, C, front, spins, windshield, wipers, spots, beams, screenMats, setWheel: (w) => { steeringWheel = w; } }));
   }
 
   // v65：車頭正面、背面、拖車車尾的文字
@@ -749,7 +771,7 @@ export function buildRig(cfg, dirt = 0, opt = {}) {
     const d = makeDecal({ key, root, pick, dir, tex: s.tex, X: cfg[p + 'TextX'] || 0, Y: cfg[p + 'TextY'] || 0 });
     if (d) { parent.add(d); geos.push(d.geometry); own.push(d.material); }
   };
-  if (RS && cabG) for (const [p, dir] of [['front', 1], ['back', -1]]) letterDecal(p, cabG, cabG, [RS, dir, cfg.visor, cfg.spoiler].join(), dir, (o) => !o.userData.noAO && !/Wiper|Mirror|__lightbar/.test(o.material.name + o.name)); // 裝了遮陽板、導流罩就貼在它們上面
+  if (RS && cabG) for (const [p, dir] of [['front', 1], ['back', -1]]) letterDecal(p, cabG, cabG, [cfg.cabStyle, dir, cfg.visor, cfg.spoiler].join(), dir, (o) => !o.userData.noAO && !o.userData.extra && !/Wiper|Mirror|__lightbar/.test(o.material.name + o.name)); // 裝了遮陽板、導流罩就貼在它們上面
   // ================= 拖車 =================
   const trailer = new THREE.Group(); trailer.rotation.order = 'YXZ';
   const tBody = new THREE.Group(); tBody.position.y = 1.3; trailer.add(tBody);
@@ -759,11 +781,11 @@ export function buildRig(cfg, dirt = 0, opt = {}) {
   const tWheel = (x, z) => { const g = wheel(trailer, x, z, { wide: true }); tSpins.push(spins.pop()); return g; };
   let load = null;
   if (realTrailer) {
-    const tp = (ctx, w, h, redraw, withName, flip = false) => { fillPaint(ctx, w, h, cfg.trailerColor, cfg.trailerColor2, cfg.trailerGradient); drawPattern(ctx, w, h, cfg.trailerPattern, cfg.trailerPatColor, cfg.trailerPatColor2, cfg.trailerPatGradient); if (withName) { drawSticker(ctx, w, h, cfg, 'trailer', flip); if (!(cfg.trailerTextStr || '').trim()) drawName(ctx, w, h, cfg.name, cfg.trailerColor); drawLettering(ctx, w, h, cfg, 'trailer', flip, 1, redraw); drawArtwork(ctx, w, h, cfg, 'trailer', redraw); } };
+    const tp = (ctx, w, h, redraw, withName, flip = false) => { fillPaint(ctx, w, h, cfg.trailerColor, cfg.trailerColor2, cfg.trailerGradient); paintOverlay(ctx, w, h, cfg.trailerPaint, cfg.trailerColor, cfg.trailerColor2); drawPattern(ctx, w, h, cfg.trailerPattern, cfg.trailerPatColor, cfg.trailerPatColor2, cfg.trailerPatGradient); if (withName) { drawSticker(ctx, w, h, cfg, 'trailer', flip); if (!(cfg.trailerTextStr || '').trim()) drawName(ctx, w, h, cfg.name, cfg.trailerColor); drawLettering(ctx, w, h, cfg, 'trailer', flip, 1, redraw); drawArtwork(ctx, w, h, cfg, 'trailer', redraw); } };
     const sideS = surface(2048, 410, (ctx, w, h, redraw) => tp(ctx, w, h, redraw, true), false), sideR = (cfg.trailerSticker && cfg.trailerSticker !== 'none') || (cfg.trailerTextStr || '').trim() ? surface(2048, 410, (ctx, w, h, redraw) => tp(ctx, w, h, redraw, true, true), false) : sideS, flatS = surface(64, 64, (ctx, w, h) => { fillPaint(ctx, w, h, cfg.trailerColor, cfg.trailerColor2, 'off'); }, false);
     sideS.tex.flipY = sideR.tex.flipY = false; // GLB 的 UV 上下跟畫布相反
-    const tm = (tex) => { const mm = withAO(new THREE.MeshPhysicalMaterial({ map: tex, metalness: 0.25, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35 }), 1); own.push(mm); return mm; };
-    load = buildRealTrailer({ cfg, m, base, type: tType, sideMat: tm(sideS.tex), sideMatR: tm(sideR.tex), plainMat: tm(flatS.tex), own, geos, trailer, T, tSpins });
+    const tm = (tex) => { const tpt = cfg.trailerPaint || 'normal', mm = tpt !== 'normal' ? withAO(makePaintMat(tpt, tex, cfg.trailerColor2), 1) : withAO(new THREE.MeshPhysicalMaterial({ map: tex, metalness: 0.25, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35 }), 1); own.push(mm); return mm; };
+    load = buildRealTrailer({ cfg, m, base, type: tType, sideMat: tm(sideS.tex), sideMatR: tm(sideR.tex), wheels: realWheels, plainMat: tm(flatS.tex), own, geos, trailer, T, tSpins });
     letterDecal('rear', T, MODELS.trailer, 'trailer' + tType, -1, (o) => [tType, 'chassis', 'tail_l', 'tail_r'].includes(o.name.split('__')[0]));
     if (tType === 'flat' && !(cfg.rearTextStr || '').trim()) { // 平板車的名字在前擋板（朝後）；有打車尾文字就讓給它
       const ns = surface(512, 256, (ctx, w, h, redraw) => tp(ctx, w, h, redraw, true), false), g = new THREE.PlaneGeometry(2.3, 1.15); geos.push(g);
@@ -865,13 +887,17 @@ export function buildRig(cfg, dirt = 0, opt = {}) {
   }
   } // 程式畫的拖車到這裡
   if (load) load.visible = false;
+  // v71 新改裝品
+  const extras = RS && cabG ? addExtras({ cfg: { ...cfg, trailerType: tType }, cabG, chG, own, geos, paintPlain, wheels: realWheels, T: realTrailer ? T : null,
+    decal: (tex, Y, mat) => { const d = makeDecal({ key: [cfg.cabStyle, 1, cfg.visor, cfg.spoiler].join(), root: cabG, pick: (o) => !o.userData.noAO && !o.userData.extra && !/Wiper|Mirror|__lightbar/.test(o.material.name + o.name), dir: 1, tex, X: 0, Y, mat }); if (d) { d.userData.extra = true; d.renderOrder = 4.5; cabG.add(d); geos.push(d.geometry); } } }) : null;
+  if (glowPad) glowPad(trailer, 6.6, 18, -6, 7, 1.0, 0.55); // 拖車底下也有
 
   return {
     tractor, cab, trailer, trailerBody: tBody, front, spins, trailerSpins: tSpins, wipers, steeringWheel, spots, windshield,
     beams, camLocal, cabInner: C, frontZ, screenMats, mirrorLocal, wheelbase, realModel: !!RS, realTrailer, paint, paintPlain, rimMat: cfg.rims === 'color' && !cfg.c_rims ? rimMat : null,
     chG, cabG, chameleon: cham, glowMat, glowLight, rainbowGlow: cfg.glow === 'rainbow' && !cfg.c_glow,
     setLoaded(v) { if (load) load.visible = v; },
-    mats: m,
+    mats: m, extras,
     redrawDirt(d) { setTruckDirt(d); if (!RS) surfaces.forEach((s) => s.redraw(d)); },
     dispose() {
       tractor.removeFromParent(); trailer.removeFromParent();

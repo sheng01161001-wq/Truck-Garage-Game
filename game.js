@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {
   buildWorld, boxes, DEPOTS, GAS, GARAGE_BLD, SPAWN, SHOWROOM, WORLD, surfaceAt,
-  setWet, setSnow, setNight, lampPositions, updateTrafficLights, updateWorldAnim, setWorldVisible, SHOWROOM_LAMPS, SHOW_LIGHTS, setShowLight, ROADS, hasLight, lightState,
+  setWet, setSnow, setNight, lampPositions, updateTrafficLights, updateWorldAnim, setWorldVisible, SHOWROOM_LAMPS, SHOW_LIGHTS, setShowLight, setShowTheme, ROADS, hasLight, lightState,
 } from './js/world.js';
 import { buildRig, setTruckLights, setTruckGLB, setTruckLow } from './js/truck.js';
 import { loadTruckModels, status as MODEL_STATUS, failedModels, allModelsOk } from './js/modelLoader.js';
@@ -17,6 +17,9 @@ import { STICKERS, STICKER_DEFAULTS, SPECIAL_COLORS, NEW_PAINTS, stickerThumb } 
 import { FONTS, GRADS, TEXT_GRADS, FX, TEXT_DEFAULTS, TEXT_NUM, TEXT_PLACES, DECAL_PLACES, COLORABLE, CST_DEFAULTS, fontOf, fontCss, preloadFonts } from './js/lettering.js';
 import { createNet, EMOTES, FLAG, MAX_PLAYERS, CODE_LEN, cleanNick, cleanCode, PCOLORS } from './js/net.js';
 import { createRemotes } from './js/remotes.js';
+import { CABS } from './js/cabVariants.js';
+import { RIMS, rimThumb } from './js/rims.js';
+import { X_CATALOG, X_DEFAULTS, X_KEYS, X_TABS, X_COLORABLE, faceThumb, tickExtras } from './js/extras.js';
 import { createInspector } from './js/inspector.js';
 import { REAL_SPEC, realKey } from './js/truckParts.js';
 import { terrainReady } from './js/terrain.js';
@@ -31,7 +34,7 @@ import { clamp, wrapAngle } from './js/util.js';
 import { structHeights, deckBlocked } from './js/elevated.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v69';
+const VERSION = 'v71';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -178,14 +181,20 @@ const CATALOG = {
 };
 // v63：新烤漆、車身貼紙（車頭和拖車共用同一份貼紙，買一次兩邊都能貼）
 CATALOG.paint.items.push(...NEW_PAINTS); CATALOG.sticker = { title: '車身貼紙', items: STICKERS };
-const SHARE_CAT = { trailerPattern: 'pattern', cabSticker: 'sticker', trailerSticker: 'sticker' };
+const SHARE_CAT = { trailerPaint: 'paint', trailerPattern: 'pattern', cabSticker: 'sticker', trailerSticker: 'sticker' };
 const catList = (cat) => CATALOG[SHARE_CAT[cat] || cat].items;
 const ownKey = (cat, id) => (SHARE_CAT[cat] || cat) + ':' + id;
 const itemOf = (cat, id) => catList(cat).find((i) => i.id === id);
 function isOwned(cat, id) { const it = itemOf(cat, id); return !!it && (it.price === 0 || !!save.testBak || save.owned.includes(ownKey(cat, id))); }
 const ITEM_KEYS = ['cabStyle', 'trailerType', 'paint', 'pattern', 'bumper', 'rims', 'stacks', 'lightbar', 'visor', 'spoiler', 'horn', 'glow', 'trailerPattern', 'tires', 'brakes', 'suspension', 'chassis', 'skirts', 'tanks', 'headlight', 'interior', 'ambient', 'engine', 'gbx', 'sidelights', 'cabacc'];
+// v71：車頭款式、輪框樣式、新改裝品、改裝廠場景
+CATALOG.cabStyle.items = CABS.map((c) => ({ id: c.id, name: c.name, icon: c.base === 'us' ? '🚚' : '🚛', price: c.price, img: `public/assets/thumbs/${c.id}.jpg` }));
+CATALOG.rimStyle = { title: '輪框樣式', items: RIMS.map((r) => ({ id: r.id, name: r.name, icon: '⚙️', price: r.price })) }; CATALOG.rims.title = '輪框顏色／材質';
+Object.assign(CATALOG, X_CATALOG); CATALOG.theme.items.forEach((t) => { t.img = `public/assets/thumbs/theme_${t.id}.jpg`; }); Object.assign(COLORABLE, X_COLORABLE); for (const k of Object.keys(X_COLORABLE)) CST_DEFAULTS['c_' + k] = '';
+for (const [t, l] of Object.entries(X_TABS)) if (PART_TABS[t]) PART_TABS[t].cats.push(...l); PART_TABS.wheels.cats.unshift('rimStyle');
+Object.assign(DEFAULT_TRUCK, X_DEFAULTS, { rimStyle: 'std' });
 Object.assign(DEFAULT_TRUCK, NEW_DEFAULTS, STICKER_DEFAULTS, TEXT_DEFAULTS, CST_DEFAULTS, { patternColor2: '#ff3b30', patternGradient: 'off', trailerPatColor2: '#e63946', trailerPatGradient: 'off' }); // v64 文字、自己調色、彩繪漸層
- ITEM_KEYS.push('cabSticker', 'trailerSticker'); Object.assign(CATALOG, NEW_CATALOG); ITEM_KEYS.push(...NEW_KEYS); // v59：新改裝分類（舊存檔沒有的欄位自動補原廠）
+ ITEM_KEYS.push('cabSticker', 'trailerSticker', 'trailerPaint', 'rimStyle', ...X_KEYS); DEFAULT_TRUCK.trailerPaint = 'normal'; Object.assign(CATALOG, NEW_CATALOG); ITEM_KEYS.push(...NEW_KEYS); // v59：新改裝分類（舊存檔沒有的欄位自動補原廠）
 const COLOR_KEYS = ['cabColor', 'cabColor2', 'patternColor', 'trailerColor', 'trailerColor2', 'trailerPatColor', 'cabStickerColor', 'cabStickerColor2', 'trailerStickerColor', 'trailerStickerColor2', 'cabStickerColor3', 'trailerStickerColor3', 'patternColor2', 'trailerPatColor2', ...TEXT_PLACES.flatMap(([p]) => ['C1', 'C2', 'C3', 'FxC'].map((k) => p + 'Text' + k))];
 const GRAD_KEYS = ['cabGradient', 'trailerGradient', 'patternGradient', 'trailerPatGradient', 'cabStickerGrad', 'trailerStickerGrad'];
 const PALETTE = ['#b71c1c', '#e65100', '#f9a825', '#2e7d32', '#00695c', '#0277bd', '#1a237e', '#4a148c',
@@ -389,7 +398,7 @@ function rebuildRig(cfg) {
   S.builtTrailer = inGarage() ? cfg.trailerType : curTrailer();
   GEARS = save.truck.gbx === 'g14' ? GEARS14 : GEARS12; if (S.gear > GEARS.length) S.gear = GEARS.length;
   rig = buildRig(inGarage() ? cfg : { ...cfg, trailerType: curTrailer() }, save.dirt); // v36：開車時拖的是任務的拖車
-  S.rigCfg = JSON.stringify(cfg);
+  S.rigCfg = JSON.stringify(cfg); setShowTheme(cfg.theme);
   scene.add(rig.tractor, rig.trailer);
   L = rig.wheelbase || 3.8;
   // v39：駕駛室車內燈（O）
@@ -968,9 +977,9 @@ $('#envClose').onclick = () => $('#envPanel').classList.add('hidden');
 
 // ---- 車庫 ----
 const TABS = [
-  { id: 'model', name: '🚛 車型' }, { id: 'paint', name: '🎨 烤漆' }, { id: 'studio', name: '🖌️ 噴漆工坊' }, { id: 'pattern', name: '🔥 彩繪' }, { id: 'sticker', name: '🏷️ 貼紙' }, { id: 'text', name: '✍️ 文字' },
+  { id: 'model', name: '🚛 車型' }, { id: 'paint', name: '🎨 烤漆' }, { id: 'pattern', name: '🔥 彩繪' }, { id: 'sticker', name: '🏷️ 貼紙' }, { id: 'text', name: '✍️ 文字' }, { id: 'studio', name: '🖼 自己的圖' },
   { id: 'front', name: 'A 車頭' }, { id: 'body', name: 'B 車身' }, { id: 'under', name: 'C 底盤' }, { id: 'perf', name: 'D 引擎' }, { id: 'wheels', name: 'E 輪胎輪圈' }, { id: 'lights', name: 'F 燈光' }, { id: 'cabin', name: '🛋️ 內裝' }, { id: 'fun', name: '📯 喇叭' }, { id: 'trailer', name: '📦 拖車' },
-  { id: 'fleet', name: '🏆 收藏車庫' }, { id: 'company', name: '🏢 物流經營' }, { id: 'test', name: '🧪 測試金幣' },
+  { id: 'theme', name: '🏠 改裝廠場景' }, { id: 'fleet', name: '🏆 收藏車庫' }, { id: 'company', name: '🏢 物流經營' }, { id: 'test', name: '🧪 測試金幣' },
 ];
 function openGarage() {
   if (S.mode !== 'drive') return;
@@ -988,6 +997,7 @@ function closeGarage() {
   if (!inGarage()) return;
   insp.close(); insp.state.lift = insp.state.liftTo = 0;
   clearTimeout(nameTimer);
+  { const n = pendList().length; if (n) toast(`試裝沒買的 ${n} 件拿下來了`, 1800); }
   draft = { ...save.truck }; S.pending = null;
   const changed = S.rigCfg !== JSON.stringify(save.truck);
   S.mode = 'drive';
@@ -1036,6 +1046,22 @@ function cstHtml(cat) {
   const v = draft['c_' + cat], need = { glow: 'off', ambient: 'off', sidelights: 'off', tireSpec: 'std', visor: 'off', spoiler: 'off', skirts: 'off', stacks: 'off', lightbar: 'off', worklight: 'off' }[cat];
   return `<div class="cst"><label>🎨 ${COLORABLE[cat]}自己調色 <input type="color" data-cst="${cat}" value="${v || '#ff9f1c'}"></label>${v ? `<button data-cst-reset="${cat}">用原廠色</button>` : `<small>${need && draft[cat] === need ? '先選一款裝上' : '現在是原廠色'}</small>`}</div>`;
 }
+// v70 外觀分「車頭／車身（拖車）／一起改」
+const MIRROR = { cabColor: 'trailerColor', cabColor2: 'trailerColor2', cabGradient: 'trailerGradient', paint: 'trailerPaint', pattern: 'trailerPattern', patternColor: 'trailerPatColor', patternColor2: 'trailerPatColor2', patternGradient: 'trailerPatGradient' };
+for (const k of ['Sticker', 'StickerColor', 'StickerColor2', 'StickerColor3', 'StickerGrad']) MIRROR['cab' + k] = 'trailer' + k;
+for (const k of ['Str', 'Font', 'Grad', 'C1', 'C2', 'C3', 'Fx', 'FxC', 'Italic']) { MIRROR['cabText' + k] = 'trailerText' + k; MIRROR['frontText' + k] = 'rearText' + k; }
+const PART_KEYS = { paint: ['cabColor', 'cabColor2', 'cabGradient', 'paint'], pattern: ['pattern', 'patternColor', 'patternColor2', 'patternGradient'], sticker: Object.keys(MIRROR).filter((k) => k.startsWith('cabSticker')), text: Object.keys(MIRROR).filter((k) => /^(cab|front)Text/.test(k)) };
+const isTrailerPart = () => S.part === 'trailer';
+function setKey(k, v) { draft[k] = save.truck[k] = v; const m = S.part === 'both' && MIRROR[k]; if (m) draft[m] = save.truck[m] = v; }
+function partBar(tab) {
+  const b = (id, n) => `<button class="${(S.part || 'cab') === id ? 'sel' : ''}" data-part="${id}">${n}</button>`;
+  return `<div class="part-bar">${b('cab', '🚛 車頭')}${b('trailer', '📦 車身（拖車）')}${b('both', '🔗 一起改')}</div>
+    <div class="part-copy"><button data-copy="c2t" data-tab="${tab}">車頭的套到車身</button><button data-copy="t2c" data-tab="${tab}">車身的套到車頭</button></div>${S.part === 'both' ? '<div class="studio-note">🔗 一起改：車頭和車身會變成一樣（位置、大小各自不動）。</div>' : ''}`;
+}
+function copyPart(tab, dir) {
+  for (const a of PART_KEYS[tab] || []) { const [f, t] = dir === 'c2t' ? [a, MIRROR[a]] : [MIRROR[a], a]; draft[t] = draft[f]; if (!ITEM_KEYS.includes(t) || isOwned(t, draft[t])) save.truck[t] = draft[t]; }
+  persist(); Snd.click(); rebuildRig(draft); renderGarage(); toast(dir === 'c2t' ? '車身變成跟車頭一樣了' : '車頭變成跟車身一樣了', 1400);
+}
 let txtPlace = 'cab';
 const textFocus = (p) => ({ cab: 'side', front: 'front', back: 'cabback', trailer: 'trailer', rear: 'tail' }[p] || 'paint');
 // 正面、背面常用的高度（滑桿 Y 的值）
@@ -1051,8 +1077,8 @@ function textHtml(p, title) {
     ${TEXT_SPOTS[p] ? `<div class="g-sec">位置</div><div class="opts">${TEXT_SPOTS[p].map(([n, y]) => `<button class="opt ${Math.abs(draft[k + 'Y'] - y) < 0.005 ? 'sel' : ''}" data-spot="${k}Y" data-v="${y}">${n}</button>`).join('')}</div>` : ''}
     <div class="art-controls">${rng('X', DECAL_PLACES.includes(p) ? '左右位置' : '前後位置')}${rng('Y', '上下位置')}${rng('S', '大小')}${rng('R', '傾斜角度', 1)}${rng('K', '字距')}</div>`;
 }
-function specialHtml() {
-  return `<div class="sp-grid">${SPECIAL_COLORS.map(([n, c, c2, gr, p], i) => `<button class="sp ${draft.cabColor === c && draft.cabColor2 === c2 && draft.paint === p ? 'sel' : ''}" data-sp="${i}"><i style="background:linear-gradient(135deg,${c} 30%,${c2})"></i><b>${n}</b><small>${itemOf('paint', p).name}${isOwned('paint', p) ? '' : ` 💰${itemOf('paint', p).price}`}</small></button>`).join('')}</div>`;
+function specialHtml(K) {
+  return `<div class="sp-grid">${SPECIAL_COLORS.map(([n, c, c2, gr, p], i) => `<button class="sp ${draft[K[0]] === c && draft[K[1]] === c2 && draft[K[3]] === p ? 'sel' : ''}" data-sp="${i}"><i style="background:linear-gradient(135deg,${c} 30%,${c2})"></i><b>${n}</b><small>${itemOf('paint', p).name}${isOwned('paint', p) ? '' : ` 💰${itemOf('paint', p).price}`}</small></button>`).join('')}</div>`;
 }
 function stickerHtml(p, title) {
   const k = p + 'Sticker', num = (key, min, max, label) => `<label>${label} <input type="range" min="${min}" max="${max}" step="0.01" data-stk="${k + key}" value="${draft[k + key] ?? 0}"></label>`;
@@ -1063,27 +1089,18 @@ function cardsHtml(cat) {
   return `<div class="g-cards">${catList(cat).map((it) => {
     const sel = draft[cat] === it.id, owned = isOwned(cat, it.id);
     const pr = owned ? `<span class="pr own">${sel ? '✔ 使用中' : '已擁有'}</span>` : `<span class="pr">💰 ${it.price}</span>`;
-    return `<button class="card ${sel ? 'sel' : ''}" data-cat="${cat}" data-id="${it.id}">${SHARE_CAT[cat] === 'sticker' && it.id !== 'none' ? `<img class="stk" alt="" src="${stickerThumb(it.id, draft[cat + 'Color'], draft[cat + 'Color2'], draft.stickerText, draft[cat + 'Grad'], draft[cat + 'Color3'])}">` : `<span class="ic">${it.icon}</span>`}<span class="nm">${it.name}</span>${pr}</button>`;
+    return `<button class="card ${sel ? 'sel' : ''}" data-cat="${cat}" data-id="${it.id}">${it.img ? `<img class="stk cabimg" alt="" src="${it.img}" onerror="this.remove()">` : cat === 'rimStyle' ? `<img class="stk rim" alt="" src="${rimThumb(it.id, draft.c_rims || (draft.rims === 'gold' ? '#e9b64a' : draft.rims === 'color' ? draft.cabColor : '#d7dce1'))}">` : (cat === 'face' || cat === 'drl') && it.id !== 'off' ? `<img class="stk" alt="" src="${faceThumb(cat, it.id, /^us/.test(draft.cabStyle), draft['c_' + cat])}">` : SHARE_CAT[cat] === 'sticker' && it.id !== 'none' ? `<img class="stk" alt="" src="${stickerThumb(it.id, draft[cat + 'Color'], draft[cat + 'Color2'], draft.stickerText, draft[cat + 'Grad'], draft[cat + 'Color3'])}">` : `<span class="ic">${it.icon}</span>`}<span class="nm">${it.name}</span>${pr}</button>`;
   }).join('')}</div>` + cstHtml(cat);
 }
+const paintKeys = () => (isTrailerPart() ? ['trailerColor', 'trailerColor2', 'trailerGradient', 'trailerPaint'] : ['cabColor', 'cabColor2', 'cabGradient', 'paint']);
 const repairCost = () => Math.round(save.damage * 250);
 const fuelCost = () => Math.round((1 - save.fuel) * 60);
 function renderGarage() {
   $('#gTabs').innerHTML = TABS.map((t) => `<button class="g-tab ${S.gTab === t.id ? 'sel' : ''}" data-tab="${t.id}">${t.name}</button>`).join('');
   let h = '';
   if (S.gTab === 'model') h = secHtml(CATALOG.cabStyle.title) + cardsHtml('cabStyle') + secHtml(CATALOG.trailerType.title) + cardsHtml('trailerType');
-  else if (S.gTab === 'paint') h = secHtml('車身顏色（免費換）') + swatchHtml('cabColor') + `<div class="studio-color-row" style="margin-top:10px">${colIn('cabColor', '自己調色')}${colIn('cabColor2', '第二色')}</div>` + selIn('cabGradient', '車頭漸層', GRADS) + secHtml('特調色（一按就換好顏色＋烤漆）') + specialHtml() + secHtml('特殊烤漆（套在現在的顏色上）') + cardsHtml('paint');
-  else if (S.gTab === 'studio') h = `<div class="studio-intro"><b>PAINT LAB / 客製烤漆工作室</b><small>即時套用車頭與拖車顏色、雙色漸層及彩繪配置</small></div>
-    ${secHtml('車頭主色')}<div class="studio-color-row"><label>主色 <input type="color" data-studio="cabColor" value="${draft.cabColor}"></label><label>第二色 <input type="color" data-studio="cabColor2" value="${draft.cabColor2 || '#ffb000'}"></label></div>
-    ${selIn('cabGradient', '車頭漸層方向', GRADS)}
-    ${secHtml('拖車主色')}<div class="studio-color-row"><label>主色 <input type="color" data-studio="trailerColor" value="${draft.trailerColor}"></label><label>第二色 <input type="color" data-studio="trailerColor2" value="${draft.trailerColor2 || '#9aa7b4'}"></label></div>
-    ${selIn('trailerGradient', '拖車漸層方向', GRADS)}
-    ${secHtml('特殊烤漆效果')} ${cardsHtml('paint')}
-    ${secHtml('車頭彩繪顏色')}<div class="studio-color-row single"><label>圖案顏色 <input type="color" data-studio="patternColor" value="${draft.patternColor}"></label></div>
-    ${secHtml('車頭彩繪圖案')} ${cardsHtml('pattern')}
-    ${secHtml('拖車彩繪顏色')}<div class="studio-color-row single"><label>圖案顏色 <input type="color" data-studio="trailerPatColor" value="${draft.trailerPatColor}"></label></div>
-    ${secHtml('拖車彩繪圖案')} ${cardsHtml('trailerPattern')}
-    ${secHtml('E / 自訂圖片彩繪設計器')}
+  else if (S.gTab === 'paint') { const K = paintKeys(), n = isTrailerPart() ? '車身' : S.part === 'both' ? '車頭＋車身' : '車頭'; h = partBar('paint') + secHtml(n + '顏色（免費換）') + swatchHtml(K[0]) + `<div class="studio-color-row" style="margin-top:10px">${colIn(K[0], '自己調色')}${colIn(K[1], '第二色')}</div>` + selIn(K[2], n + '漸層', GRADS) + secHtml('特調色（一按就換好顏色＋烤漆）') + specialHtml(K) + secHtml('特殊烤漆（套在現在的顏色上）') + cardsHtml(K[3]); }
+  else if (S.gTab === 'studio') h = `<div class="studio-intro"><b>自己的圖片</b><small>上傳圖片貼在車頭或車身（拖車）上，透明背景的 PNG 最好看。</small></div>
     <div class="art-editor" data-art-editor="cab">
       <b>車頭彩繪貼圖</b><small>支援 PNG、JPG、WebP，透明 PNG 最適合做車身貼花。</small>
       <label class="art-upload">選擇車頭彩繪圖片<input type="file" accept="image/png,image/jpeg,image/webp" data-art-upload="cab"></label>
@@ -1099,23 +1116,23 @@ function renderGarage() {
       <button class="art-remove" data-art-remove="trailer">移除拖車圖片</button>
     </div>
     <div class="studio-note">圖片會縮圖後保存在本機存檔。可在預覽區直接拖曳圖案定位，也可用滑桿微調；車頭與拖車各自獨立儲存。</div>`;
-  else if (S.gTab === 'sticker') h = '<div class="studio-note">買一次，車頭和拖車都能貼。貼紙會自動朝向車頭，左右兩邊都對。拖車的貼紙要看廂型貨櫃最清楚。</div>'
+  else if (S.gTab === 'sticker') h = partBar('sticker') + '<div class="studio-note">買一次，車頭和車身都能貼。貼紙會自動朝向車頭，左右兩邊都對。拖車的貼紙要看廂型貨櫃最清楚。</div>'
     + secHtml('號碼／文字貼紙要寫什麼（最多 10 個字）') + `<input class="name-in" id="stkText" maxlength="10" value="${escapeHtml(draft.stickerText)}" placeholder="例如：88">`
-    + stickerHtml('cab', '🚛 車頭貼紙') + stickerHtml('trailer', '📦 拖車貼紙');
-  else if (S.gTab === 'text') { preloadFonts(); h = '<div class="studio-note">先選要寫在哪裡，打字後馬上會出現在車上，左右兩側的字都不會反。有些字體只有英數或部分中文字，缺的字會自動用黑體。拖車打了文字，就會換掉原本的名字。</div>' + '<div class="opts">' + TEXT_PLACES.map(([p, n]) => `<button class="opt ${txtPlace === p ? 'sel' : ''}" data-place="${p}">${n}${(draft[p + 'TextStr'] || '').trim() ? ' ✔' : ''}</button>`).join('') + '</div>' + textHtml(txtPlace, '✍️ ' + TEXT_PLACES.find((q) => q[0] === txtPlace)[1] + '要寫什麼'); }
+    + (isTrailerPart() ? stickerHtml('trailer', '📦 車身貼紙') : stickerHtml('cab', S.part === 'both' ? '🔗 車頭＋車身貼紙' : '🚛 車頭貼紙'));
+  else if (S.gTab === 'text') { preloadFonts(); h = partBar('text') + '<div class="studio-note">先選要寫在哪裡，打字後馬上會出現在車上，左右兩側的字都不會反。有些字體只有英數或部分中文字，缺的字會自動用黑體。拖車打了文字，就會換掉原本的名字。</div>' + '<div class="opts">' + TEXT_PLACES.filter(([p]) => (S.part === 'both' ? ['cab', 'front'] : isTrailerPart() ? ['trailer', 'rear'] : ['cab', 'front', 'back']).includes(p)).map(([p, n]) => `<button class="opt ${txtPlace === p ? 'sel' : ''}" data-place="${p}">${S.part === 'both' ? (p === 'cab' ? '兩邊側面' : '車頭正面＋車尾') : n}${(draft[p + 'TextStr'] || '').trim() ? ' ✔' : ''}</button>`).join('') + '</div>' + textHtml(txtPlace, '✍️ ' + TEXT_PLACES.find((q) => q[0] === txtPlace)[1] + '要寫什麼'); }
   else if (S.gTab === 'test') h = save.testBak
     ? `<div class="studio-note"><b>🧪 測試模式開著</b>：金幣花不完，所有零件、烤漆、貼紙點了直接裝上，不用按買。<br>關掉以後，金幣、車庫、公司和測試時買的卡車會回到開之前的樣子（測試時送貨賺的錢會加回去）。</div><button class="big-act red" data-test="off">關掉測試模式（恢復原狀）</button><button class="big-act gold" data-test="keep">關掉測試模式（保留現在的改裝）</button>`
     : `<div class="studio-note"><b>🧪 測試模式</b>：金幣無限、全部零件都能直接裝，用來看改裝的樣子。關掉會恢復原狀。</div><button class="big-act gold" data-test="on">打開測試模式</button>
       ${secHtml('直接調整金幣')}<div class="studio-color-row"><label>金幣 <input id="coinIn" type="number" min="0" max="99999999" step="1000" value="${save.coins}" style="width:130px"></label><button class="opt sel" data-test="set">設定</button></div>
       <div class="opts"><button class="opt" data-test="+10000">＋1 萬</button><button class="opt" data-test="+100000">＋10 萬</button><button class="opt" data-test="+1000000">＋100 萬</button><button class="opt" data-test="zero">歸零</button></div>`;
-  else if (S.gTab === 'pattern') h = secHtml('彩繪圖案') + cardsHtml('pattern') + secHtml('彩繪顏色（免費換）') + swatchHtml('patternColor') + `<div class="studio-color-row" style="margin-top:10px">${colIn('patternColor', '自己調色')}${colIn('patternColor2', '第二色')}</div>` + selIn('patternGradient', '彩繪漸層（迷彩、火焰、彩虹除外）', GRADS);
+  else if (S.gTab === 'pattern') { const T = isTrailerPart(), K = T ? ['trailerPattern', 'trailerPatColor', 'trailerPatColor2', 'trailerPatGradient'] : ['pattern', 'patternColor', 'patternColor2', 'patternGradient']; h = partBar('pattern') + secHtml(T ? '車身彩繪' : S.part === 'both' ? '車頭＋車身彩繪' : '車頭彩繪') + cardsHtml(K[0]) + secHtml('彩繪顏色（免費換）') + swatchHtml(K[1]) + `<div class="studio-color-row" style="margin-top:10px">${colIn(K[1], '自己調色')}${colIn(K[2], '第二色')}</div>` + selIn(K[3], '彩繪漸層（迷彩、火焰、彩虹除外）', GRADS); }
   else if (PART_TABS[S.gTab] && S.gTab !== 'perf') h = (S.gTab === 'under' ? '<div class="studio-note">按左下「🔍 透視檢修」可以看到整個底盤，裝上去馬上變。</div>' : '') + PART_TABS[S.gTab].cats.map((c) => secHtml(CATALOG[c].title) + cardsHtml(c)).join('');
   else if (S.gTab === 'perf') h = `<div class="studio-note">這些零件會真的改變開車的感覺：引擎、渦輪、進氣影響動力，冷卻影響水溫；輪胎、煞車、懸吊在「C 底盤」「E 輪胎輪圈」。</div>` + PART_TABS.perf.cats.map((c) => secHtml(CATALOG[c].title) + cardsHtml(c)).join('') + '<div class="studio-note">公司的引擎調校、節能升級在「🏢 物流經營」分頁（全車隊都有效）。</div>';
   else if (S.gTab === 'cabin') h = `<div class="studio-note">內裝在駕駛座視角（📷 鏡頭 →「駕駛座」）看得到。</div>` + ['interior', 'ambient', 'cabacc'].map((c) => secHtml(CATALOG[c].title) + cardsHtml(c)).join('');
+  else if (S.gTab === 'theme') h = '<div class="studio-note">改裝廠和主選單的背景。燈光在左下角「💡 燈光」切換，不同場景配不同燈光更好看。</div>' + cardsHtml('theme');
   else if (S.gTab === 'fun') h = ['horn'].map((c) => secHtml(CATALOG[c].title) + cardsHtml(c)).join('');
   else if (S.gTab === 'trailer') {
-    h = '<div class="studio-note">送貨時的拖車種類由訂單決定（廂型／平板／砂石斗），這裡的顏色和彩繪會用在你接的每一台拖車上。</div>' + secHtml('拖車顏色（免費換）') + swatchHtml('trailerColor') + `<div class="studio-color-row" style="margin-top:10px">${colIn('trailerColor', '自己調色')}${colIn('trailerColor2', '第二色')}</div>` + selIn('trailerGradient', '拖車漸層', GRADS) + secHtml('拖車彩繪（買過的圖案都能用）') + cardsHtml('trailerPattern')
-      + secHtml('拖車彩繪顏色（免費換）') + swatchHtml('trailerPatColor') + `<div class="studio-color-row" style="margin-top:10px">${colIn('trailerPatColor', '自己調色')}${colIn('trailerPatColor2', '第二色')}</div>` + selIn('trailerPatGradient', '彩繪漸層', GRADS)
+    h = '<div class="studio-note">送貨時的拖車種類由訂單決定（廂型／平板／砂石斗）。拖車的顏色、烤漆、彩繪、貼紙、文字：在上面那幾個分頁選「📦 車身（拖車）」。</div>' + secHtml(CATALOG.trailerType.title) + cardsHtml('trailerType') + X_TABS.trailer.map((c) => secHtml(CATALOG[c].title) + cardsHtml(c)).join('')
       + secHtml('寫在拖車上的名字（最多 8 個字）') + `<input class="name-in" id="nameIn" maxlength="8" value="${escapeHtml(draft.name)}" placeholder="例如：小明號">`;
   }
   else if (S.gTab === 'fleet') {
@@ -1320,11 +1337,12 @@ $('#gBody').addEventListener('change', e => {
 });
 
 function renderBuyBar() {
-  const p = S.pending, el = $('#gBuy');
-  if (!p) { el.innerHTML = '<span>👆 點一下就能先試看，喜歡再買！拖曳畫面可以轉著看</span>'; return; }
-  const it = itemOf(p.cat, p.id);
-  el.innerHTML = `<span>${it.icon} ${it.name}　💰 ${it.price}</span><button id="buyBtn">買下來！</button>`;
-  $('#buyBtn').onclick = buyPending;
+  const L = pendList(), el = $('#gBuy');
+  if (!L.length) { el.innerHTML = '<span>👆 點一下就能先試看，喜歡再買！拖曳畫面可以轉著看</span>'; return; }
+  const total = pendTotal(L);
+  el.innerHTML = `<div class="cart">${L.map((c) => { const it = itemOf(c, draft[c]); return `<button class="cart-i" data-unpend="${c}" title="拿掉這一件">${it.icon || ''} ${it.name}<small>${CART_N[c] || ''}</small> ✕</button>`; }).join('')}</div>
+    <div class="cart-b"><button data-cart="clear">全部拿掉</button><button id="buyBtn" class="${save.coins >= total ? '' : 'poor'}">買下 ${L.length} 件　💰 ${total.toLocaleString()}</button></div>`;
+  $('#buyBtn').onclick = () => buyPending();
 }
 let nameTimer = 0;
 function onNameInput(e) {
@@ -1335,17 +1353,19 @@ function onNameInput(e) {
 $('#gTabs').addEventListener('click', (e) => { const b = e.target.closest('.g-tab'); if (!b) return; S.gTab = b.dataset.tab; Snd.click(); renderGarage(); });
 $('#gBody').addEventListener('click', (e) => {
   const sw = e.target.closest('.sw');
-  if (sw) { draft[sw.dataset.key] = sw.dataset.col; save.truck[sw.dataset.key] = sw.dataset.col; persist(); Snd.click(); focusShowroomPart(focusForItem(sw.dataset.key)); rebuildRig(draft); renderGarage(); return; }
+  const pb = e.target.closest('[data-part]'); if (pb) { S.part = pb.dataset.part; if (S.part !== 'cab' && S.builtTrailer !== draft.trailerType) rebuildRig(draft); txtPlace = S.part === 'trailer' ? 'trailer' : 'cab'; Snd.click(); focusShowroomPart(S.part === 'trailer' ? 'trailer' : S.part === 'both' ? 'whole' : 'paint'); renderGarage(); return; }
+  const cp = e.target.closest('[data-copy]'); if (cp) { copyPart(cp.dataset.tab, cp.dataset.copy); return; }
+  if (sw) { setKey(sw.dataset.key, sw.dataset.col); persist(); Snd.click(); focusShowroomPart(focusForItem(sw.dataset.key)); rebuildRig(draft); renderGarage(); return; }
   const sp = e.target.closest('[data-sp]');
   if (sp) { // 特調色：顏色直接換，烤漆沒買過的先試看
-    const [, c1, c2, gr, p] = SPECIAL_COLORS[+sp.dataset.sp]; Object.assign(draft, { cabColor: c1, cabColor2: c2, cabGradient: gr }); Object.assign(save.truck, { cabColor: c1, cabColor2: c2, cabGradient: gr }); persist(); selectItem('paint', p); return;
+    const [, c1, c2, gr, p] = SPECIAL_COLORS[+sp.dataset.sp], K = paintKeys(); setKey(K[0], c1); setKey(K[1], c2); setKey(K[2], gr); persist(); selectItem(K[3], p); return;
   }
   const tb = e.target.closest('[data-test]'); if (tb) { testAction(tb.dataset.test); return; }
   const c = e.target.closest('.card'); if (c) selectItem(c.dataset.cat, c.dataset.id);
 });
 $('#gBody').addEventListener('change', (e) => {
   const el = e.target.closest('[data-studio]'); if (!el) return;
-  const key = el.dataset.studio; draft[key] = el.value; save.truck[key] = el.value; persist();
+  const key = el.dataset.studio; setKey(key, el.value); persist();
   focusShowroomPart(key.includes('Text') ? textFocus(key.split('Text')[0]) : key.startsWith('trailer') ? 'trailer' : key.startsWith('cabSticker') ? 'side' : 'paint'); rebuildRig(draft); Snd.click(); if (key.includes('Sticker') || key.includes('Text') || el.tagName === 'SELECT') renderGarage();
 });
 // v64：拉顏色時車上即時變（放開才存檔）；零件調色在檢修面板也能用
@@ -1354,8 +1374,8 @@ const liveRig = (ms = 110) => { clearTimeout(colTimer); colTimer = setTimeout(()
 document.addEventListener('input', (e) => {
   const el = e.target; if (!el.dataset) return;
   if (el.dataset.cst) { draft['c_' + el.dataset.cst] = save.truck['c_' + el.dataset.cst] = el.value; liveRig(); }
-  else if (el.dataset.studio && el.type === 'color') { draft[el.dataset.studio] = save.truck[el.dataset.studio] = el.value; liveRig(); }
-  else if (el.dataset.txt) { draft[el.dataset.txt] = save.truck[el.dataset.txt] = el.value.slice(0, 16); liveRig(300); }
+  else if (el.dataset.studio && el.type === 'color') { setKey(el.dataset.studio, el.value); liveRig(); }
+  else if (el.dataset.txt) { setKey(el.dataset.txt, el.value.slice(0, 16)); liveRig(300); }
 });
 document.addEventListener('change', (e) => {
   const d = e.target.dataset; if (!d) return;
@@ -1366,7 +1386,7 @@ document.addEventListener('click', (e) => {
   const r = e.target.closest('[data-cst-reset]'); if (r) { draft['c_' + r.dataset.cstReset] = save.truck['c_' + r.dataset.cstReset] = ''; persist(); Snd.click(); rebuildRig(draft); renderGarage(); insp.refreshCard(); return; }
   const pl = e.target.closest('[data-place]'); if (pl) { txtPlace = pl.dataset.place; Snd.click(); focusShowroomPart(textFocus(txtPlace)); if (S.builtTrailer !== draft.trailerType) rebuildRig(draft); renderGarage(); return; }
   const st = e.target.closest('[data-spot]'); if (st) { draft[st.dataset.spot] = save.truck[st.dataset.spot] = Number(st.dataset.v); persist(); Snd.click(); rebuildRig(draft); renderGarage(); return; }
-  const f = e.target.closest('[data-font]'); if (f) { draft[f.dataset.font] = save.truck[f.dataset.font] = f.dataset.v; persist(); Snd.click(); rebuildRig(draft); renderGarage(); }
+  const f = e.target.closest('[data-font]'); if (f) { setKey(f.dataset.font, f.dataset.v); persist(); Snd.click(); rebuildRig(draft); renderGarage(); }
 });
 $('#gBody').addEventListener('input', (e) => {
   const el = e.target.closest('[data-stk]'); if (!el) return;
@@ -1419,6 +1439,7 @@ const SHOWROOM_FOCI = {
   trailer:  { ang: Math.PI / 2, radius: 12.5, height: 5.2, x: 0, y: 2.6, z: -7.0 },
   tail:     { ang: Math.PI * 0.94, radius: 14, height: 3.4, x: 0, y: 2.2, z: -9 },
   cabback:  { ang: Math.PI * 0.68, radius: 9, height: 5.2, x: 0, y: 2.6, z: 1 },
+  whole:    { ang: 1.15, radius: 17, height: 4.6, x: 0, y: 2.4, z: -3.5 },
   paint:    { ang: 0.72, radius: 9.2, height: 4.0, x: 0, y: 2.6, z: 1.0 },
 };
 function focusShowroomPart(key, manual = true) {
@@ -1433,11 +1454,17 @@ function focusShowroomPart(key, manual = true) {
   document.querySelectorAll('[data-focus]').forEach((b) => b.classList.toggle('active', b.dataset.focus === key));
 }
 function focusForItem(cat) {
-  if (cat === 'rims') return 'wheel';
+  if (cat === 'rims' || cat === 'rimStyle' || cat === 'wheelglow') return 'wheel';
+  if (['face', 'drl', 'lip', 'foglamp', 'hood'].includes(cat)) return 'front';
+  if (['airhorn', 'roofrack', 'beacon', 'antenna', 'flag', 'wing'].includes(cat)) return 'roof';
+  if (['fender', 'step', 'mudflap', 'sidepipe'].includes(cat)) return 'side';
+  if (cat === 'trailersign' || cat === 'trailerfin') return 'tail';
+  if (cat === 'theme') return 'whole';
   if (cat === 'bumper') return 'front';
   if (cat === 'stacks') return 'exhaust';
   if (cat === 'lightbar' || cat === 'visor' || cat === 'spoiler') return 'roof';
-  if (cat === 'trailerType' || cat === 'trailerPattern' || cat === 'trailerSticker') return 'trailer';
+  if (S.part === 'both' && MIRROR[cat]) return 'whole';
+  if (cat === 'trailerType' || cat === 'trailerPattern' || cat === 'trailerSticker' || cat === 'trailerPaint' || cat.startsWith('trailer')) return 'trailer';
   if (cat === 'cabSticker') return 'side';
   if (cat === 'cabStyle') return 'front';
   if (cat === 'paint' || cat === 'pattern' || cat === 'cabColor' || cat === 'patternColor') return 'paint';
@@ -1449,25 +1476,35 @@ function focusForItem(cat) {
   return 'overview';
 }
 
+// v70 試裝混搭：還沒買的可以一次試很多件，最後一起買
+const CART_N = { cabSticker: '（車頭）', trailerSticker: '（車身）', pattern: '（車頭）', trailerPattern: '（車身）', paint: '（車頭）', trailerPaint: '（車身）' };
+const pendList = () => ITEM_KEYS.filter((k) => draft && draft[k] !== save.truck[k] && itemOf(k, draft[k]) && !isOwned(k, draft[k]));
+const pendTotal = (L) => { const seen = new Set(); let t = 0; for (const c of L) { const k = ownKey(c, draft[c]); if (!seen.has(k)) { seen.add(k); t += itemOf(c, draft[c]).price; } } return t; };
+$('#gBuy').addEventListener('click', (e) => {
+  const u = e.target.closest('[data-unpend]'), all = e.target.closest('[data-cart]'); if (!u && !all) return;
+  for (const c of u ? [u.dataset.unpend] : pendList()) draft[c] = save.truck[c];
+  Snd.click(); rebuildRig(draft); renderGarage(); insp.refreshCard();
+});
 function selectItem(cat, id) {
   Snd.init();
-  if (S.pending && S.pending.cat !== cat) draft[S.pending.cat] = save.truck[S.pending.cat];
   if (draft[cat] !== id && draft['c_' + cat] && id !== 'off' && !['visor', 'spoiler', 'skirts', 'stacks', 'lightbar', 'worklight', 'engine', 'intake', 'exhaust', 'brakes', 'suspension', 'airtank'].includes(cat)) draft['c_' + cat] = save.truck['c_' + cat] = ''; // 換成別款＝用那一款的顏色（之後可以再調）
   draft[cat] = id;
-  if (isOwned(cat, id)) { save.truck[cat] = id; persist(); S.pending = null; Snd.click(); } else S.pending = { cat, id };
+  if (isOwned(cat, id)) { save.truck[cat] = id; persist(); } Snd.click();
+  if (cat === 'theme') setShowTheme(id);
+  const tw = S.part === 'both' && MIRROR[cat]; if (tw && catList(tw).some((i) => i.id === id)) { draft[tw] = id; if (isOwned(tw, id)) { save.truck[tw] = id; persist(); } } // 「一起改」：車頭車身一樣
   if (cat === 'horn') Snd.horn(id);
   if (!insp.on) focusShowroomPart(focusForItem(cat));
   rebuildRig(draft); renderGarage(); insp.refreshCard();
 }
-function buyPending() {
-  const p = S.pending; if (!p) return;
-  const it = itemOf(p.cat, p.id);
-  if (save.coins < it.price) { Snd.no(); toast(`金幣還差 ${it.price - save.coins} 個，去送貨賺錢吧！`); return; }
-  money(-it.price, '改裝', it.name || p.id); save.owned.push(ownKey(p.cat, p.id)); save.truck[p.cat] = p.id; persist();
-  S.pending = null; Snd.buy(); popup(`${it.icon} 買到了！`); renderGarage(); insp.refreshCard();
+function buyPending(cat) {
+  const L = cat ? pendList().filter((c) => c === cat) : pendList(); if (!L.length) return;
+  const total = pendTotal(L);
+  if (save.coins < total) { Snd.no(); toast(`金幣還差 ${(total - save.coins).toLocaleString()} 個，可以先按 ✕ 拿掉幾件`, 2400); return; }
+  for (const c of L) { const it = itemOf(c, draft[c]), k = ownKey(c, draft[c]); if (!save.owned.includes(k)) { money(-it.price, '改裝', it.name || draft[c]); save.owned.push(k); } save.truck[c] = draft[c]; }
+  persist(); Snd.buy(); popup(L.length > 1 ? `🛒 買到 ${L.length} 件！` : `${itemOf(L[0], draft[L[0]]).icon || '🔧'} 買到了！`); renderGarage(); insp.refreshCard();
 }
 
-insp = createInspector({ S, SHOWROOM, scene, camera, canvas, $, getRig: () => rig, getCfg: () => draft, cardsHtml, pick: selectItem, buy: buyPending, off: (c) => REAL_SPEC[realKey(c)].off, toast, click: () => Snd.click(), inGarage });
+insp = createInspector({ S, SHOWROOM, scene, camera, canvas, $, getRig: () => rig, getCfg: () => draft, cardsHtml, pick: selectItem, buy: buyPending, isPending: (c) => !!c && pendList().includes(c), off: (c) => REAL_SPEC[realKey(c)].off, toast, click: () => Snd.click(), inGarage });
 
 // ================= 重車物理 =================
 const GEARS12 = [14.9, 11.7, 9.1, 7.1, 5.6, 4.4, 3.4, 2.7, 2.1, 1.6, 1.28, 1.0], GEARS14 = [...GEARS12, 0.86, 0.74], FINAL = 2.1, EFF = 0.88, RW = 0.53, R_GEAR = 13;
@@ -2271,7 +2308,7 @@ function frame(dt) {
   const braking = S.mode === 'drive' && (S.wrongBrake || (input.down && (S.gear > 0 || S.revSel)) || (input.up && S.gear < 0 && !S.revSel) || Math.abs(S.v) < 0.05);
   setTruckLights({ head: S.lights, brake: braking, indL: S.blink && (S.ind === 'L' || S.ind === 'H'), indR: S.blink && (S.ind === 'R' || S.ind === 'H'), reverse: S.gear < 0 });
   const lightsOn = S.lights && !showing();
-  rig.spots.forEach((s) => { s.intensity = lightsOn ? (S.mode === 'title' ? 60 : S.highBeam ? 1500 : 900) * (rig.spots.length === 1 ? 1.7 : 1) : 0; s.distance = S.highBeam ? 160 : 90; s.angle = S.highBeam ? 0.42 : 0.5; s.target.position.y = S.highBeam ? 6 : 0; }); // 遠燈：抬高光束（截止線跟著抬高）
+  rig.spots.forEach((s) => { s.intensity = lightsOn ? (S.mode === 'title' ? 34 : S.highBeam ? 95 : 140) * (rig.spots.length === 1 ? 1.7 : 1) : 0; s.distance = S.highBeam ? 160 : 90; s.angle = S.highBeam ? 0.42 : 0.5; s.target.position.y = S.highBeam ? 6 : 0; }); // 遠燈：抬高光束（截止線跟著抬高）
   if (rig.dome) rig.dome.intensity = S.dome && !inGarage() ? (rig.realModel ? 9 : 2.4) : 0;
   if (rig.fill) rig.fill.intensity = S.mode === 'drive' && S.cam === 2 ? (9 * (1 - env.state.night) + 1.2) * (env.state.wet ? 0.6 : 1) : 0;
   if (S.mode === 'drive' && Math.abs(S.v) > 20) S.shake = Math.max(S.shake, Math.min(0.055, (Math.abs(S.v) - 20) * 0.003)); // v39：高速時鏡頭輕微震動
@@ -2281,7 +2318,9 @@ function frame(dt) {
   const camAhead = (camera.position.x - S.x) * Math.sin(S.heading) + (camera.position.z - S.z) * Math.cos(S.heading) > rig.frontZ;
   for (const b of rig.beams) { b.visible = beamK > 0.02; b.material.opacity = b.userData.base * beamK * (S.highBeam ? 1.25 : 1) * (camAhead && b.userData.base < 0.3 ? 0.18 : 1); b.scale.set(1, S.highBeam ? 1.5 : 1, 1); }
   if (rig.chameleon) { const c = new THREE.Color().setHSL((S.time * 0.08) % 1, 0.85, 0.5); rig.paint.color.copy(c); rig.paintPlain.color.copy(c); if (rig.rimMat) rig.rimMat.color.copy(c); }
-  if (rig.rainbowGlow) { const c = new THREE.Color().setHSL((S.time * 0.5) % 1, 1, 0.55); rig.glowMat.color.copy(c); rig.glowLight.color.copy(c); }
+  if (rig.rainbowGlow) { const c = new THREE.Color().setHSL((S.time * 0.5) % 1, 1, 0.55); rig.glowMat.color.copy(c); rig.glowMat.userData.tube.color.copy(c); rig.glowLight.color.copy(c); }
+  tickExtras(rig.extras, S.lights || showing(), S.time);
+  if (rig.glowMat) rig.glowMat.opacity = showing() ? 0.85 : 0.28 + 0.62 * env.state.night; // 底盤燈：白天淡、晚上亮
   // 紅綠燈、車流、路燈光
   updateTrafficLights(S.time);
   updateWorldAnim(S.time, dt); if (!showing()) { updateTrees(camera.position); updateGrass(camera.position, S.time); updateScenery(camera.position, dt); updateStreetLife(dt, camera.position, S, env.state.wet); }
@@ -2452,7 +2491,7 @@ function renderTitleStats() {
 // v59：主選單右邊的車輛資料
 function renderTitleCard() {
   const t = save.truck, q = summary(t), pct = (v) => Math.round(v * 100), bar = (n, v, c) => `<div class="tc-bar"><span>${n}</span><i><b style="width:${pct(v)}%;background:${c}"></b></i><em>${pct(v)}%</em></div>`;
-  $('#tCard').innerHTML = `<div class="tc-kick">目前車輛</div><h2>${escapeHtml(t.name || 'XC卡車改裝')}</h2><div class="tc-sub">${t.cabStyle === 'us' ? '美式長鼻曳引車' : '歐式平頭曳引車'}　${q.axle}</div>
+  $('#tCard').innerHTML = `<div class="tc-kick">目前車輛</div><h2>${escapeHtml(t.name || 'XC卡車改裝')}</h2><div class="tc-sub">${itemOf('cabStyle', t.cabStyle)?.name || '歐式標準'}　${q.axle}</div>
     <div class="tc-grid"><div><b>${q.hp}</b><small>匹馬力</small></div><div><b>${q.gears}</b><small>速變速箱</small></div><div><b>${q.fuel ? q.fuel + '%' : '原廠'}</b><small>油耗</small></div></div>
     <dl><dt>引擎</dt><dd>${itemOf('engine', t.engine)?.name || ''}</dd><dt>渦輪</dt><dd>${itemOf('turbo', t.turbo)?.name || ''}</dd><dt>懸吊</dt><dd>${q.susp}</dd><dt>煞車</dt><dd>${q.brake}</dd><dt>輪胎</dt><dd>${itemOf('tires', t.tires)?.name || ''}</dd><dt>烤漆</dt><dd>${itemOf('paint', t.paint)?.name || ''}</dd></dl>
     ${bar('車況', 1 - save.damage, '#5fd08a')}${bar('油量', save.fuel, '#ffb547')}${bar('清潔', 1 - save.dirt, '#6db8ff')}

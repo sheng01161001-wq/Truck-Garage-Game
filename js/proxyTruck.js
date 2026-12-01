@@ -41,12 +41,12 @@ function shared() {
   return SH;
 }
 export function buildProxy(cfg, type) {
-  const { geo, rest } = shared(), own = [], us = cfg.cabStyle === 'us' ? 'us' : 'euro', base = cfg.paint === 'chameleon' ? '#8a5cff' : cfg.cabColor;
+  const { geo, rest } = shared(), own = [], us = /^us/.test(cfg.cabStyle) ? 'us' : 'euro', base = cfg.paint === 'chameleon' ? '#8a5cff' : cfg.cabColor;
   const surf = (w, h, paint) => { const c = makeCanvas(w, h), g = c.getContext('2d'), t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; const draw = () => { g.setTransform(1, 0, 0, 1, 0, 0); paint(g, draw); t.needsUpdate = true; }; draw(); own.push(t); return t; };
   const halves = (g, w, h, f) => [0, 1].forEach((s) => { g.save(); g.beginPath(); g.rect(s * w / 2, 0, w / 2, h); g.clip(); g.translate(s * w / 2, 0); f(s === 1); g.restore(); });
   const kx = us === 'us' ? 0.45 : 1.25; // 車頭側面的寬高比
   const cabT = surf(512, 256, (g, again) => halves(g, 512, 256, (flip) => { fillPaint(g, 256, 256, base, cfg.cabColor2, cfg.cabGradient); paintOverlay(g, 256, 256, cfg.paint, base, cfg.cabColor2); drawPattern(g, 256, 256, cfg.pattern, cfg.patternColor, cfg.patternColor2, cfg.patternGradient); drawSticker(g, 256, 256, cfg, 'cab', flip, kx); drawLettering(g, 256, 256, cfg, 'cab', flip, kx, again); g.fillStyle = base; g.fillRect(0, 248, 256, 8); }));
-  const trT = surf(1024, 110, (g, again) => halves(g, 1024, 110, (flip) => { fillPaint(g, 512, 110, cfg.trailerColor, cfg.trailerColor2, cfg.trailerGradient); drawPattern(g, 512, 110, cfg.trailerPattern, cfg.trailerPatColor, cfg.trailerPatColor2, cfg.trailerPatGradient); if (type !== 'flat') { drawSticker(g, 512, 110, cfg, 'trailer', flip); drawLettering(g, 512, 110, cfg, 'trailer', flip, 1, again); } g.fillStyle = cfg.trailerColor; g.fillRect(0, 106, 512, 4); }));
+  const trT = surf(1024, 110, (g, again) => halves(g, 1024, 110, (flip) => { fillPaint(g, 512, 110, cfg.trailerColor, cfg.trailerColor2, cfg.trailerGradient); paintOverlay(g, 512, 110, cfg.trailerPaint, cfg.trailerColor, cfg.trailerColor2); drawPattern(g, 512, 110, cfg.trailerPattern, cfg.trailerPatColor, cfg.trailerPatColor2, cfg.trailerPatGradient); if (type !== 'flat') { drawSticker(g, 512, 110, cfg, 'trailer', flip); drawLettering(g, 512, 110, cfg, 'trailer', flip, 1, again); } g.fillStyle = cfg.trailerColor; g.fillRect(0, 106, 512, 4); }));
   const M = (o) => { const m = new THREE.MeshStandardMaterial(o); own.push(m); return m; };
   const paint = M({ map: cabT, roughness: cfg.paint === 'matte' ? 0.85 : 0.3, metalness: cfg.paint === 'chrome' || cfg.paint === 'mirror' ? 0.9 : 0.35 }), side = M({ map: trT, roughness: 0.5, metalness: 0.15 });
   const head = M({ color: 0xdfe8ef, emissive: cfg.c_headlight || 0xfff2dd, emissiveIntensity: 0.1 }), tail = M({ color: 0x4a0000, emissive: cfg.c_taillight || 0xff0004, emissiveIntensity: 0.15 });

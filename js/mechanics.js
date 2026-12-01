@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { isUS, morphInPlace } from './cabVariants.js';
 import { HP, perf } from './partsCatalog.js';
 
 const LAY = {
@@ -72,7 +73,7 @@ function makeMats(t) {
 }
 // cfg → { group, parts: Map(id → Group), mats, dispose() }
 export function buildMechanics(cfg) {
-  const key = cfg.cabStyle === 'us' ? 'us' : 'euro', L = LAY[key], M = makeMats(cfg), bins = new Map(), root = new THREE.Group(), parts = new Map(), geos = [];
+  const key = isUS(cfg) ? 'us' : 'euro', L = LAY[key], M = makeMats(cfg), bins = new Map(), root = new THREE.Group(), parts = new Map(), geos = [];
   let cur = null;
   const P = (id) => { cur = id; if (!bins.has(id)) bins.set(id, new Map()); };
   const put = (g, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
@@ -234,7 +235,7 @@ export function buildMechanics(cfg) {
 
   for (const [id, b] of bins) {
     const g = new THREE.Group(); g.name = id; g.userData.part = id;
-    for (const [mat, list] of b) { const geo = mergeGeometries(list, false); list.forEach((x) => x.dispose()); geos.push(geo); const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; m.userData.part = id; g.add(m); }
+    for (const [mat, list] of b) { const geo = morphInPlace(cfg.cabStyle, mergeGeometries(list, false)); list.forEach((x) => x.dispose()); geos.push(geo); const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; m.userData.part = id; g.add(m); }
     parts.set(id, g); root.add(g);
   }
   return { group: root, parts, dispose() { root.removeFromParent(); geos.forEach((g) => g.dispose()); Object.values(M).forEach((m) => m.dispose()); } };
