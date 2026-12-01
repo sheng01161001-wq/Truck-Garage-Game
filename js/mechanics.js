@@ -64,10 +64,10 @@ function makeMats(t) {
   const ex = { std: [0x6b5a4c, 0.6, 0.75], sport: [0xd4d8db, 0.18, 1], ti: [0x7d86c8, 0.22, 1] }[t.exhaust] || [0x6b5a4c, 0.6, 0.75];
   const eng = { e450: 0x4a5a5e, e550: 0x1f4f8c, e650: 0x9d1b1b }[t.engine] || 0x4a5a5e;
   return {
-    frame: M(...frameC), cast: M(0x3a3c3f, 0.72, 0.55), steel: M(0x8b9096, 0.4, 0.85), bright: M(0xd5d9dc, 0.2, 1), alu: M(0xb9bec2, 0.38, 0.9), black: M(0x141517, 0.6, 0.3), rubber: M(0x161616, 0.85, 0), bolt: M(0xa7a28c, 0.35, 0.9),
-    eng: M(eng, 0.42, 0.35), cover: M(0x202326, 0.45, 0.3), rust: M(0x7a4b34, 0.8, 0.5), ex: M(...ex), silic: M(t.intake === 'cold' ? 0x1763b8 : 0x1d1d1f, 0.55, 0.05), water: M(0x24272b, 0.75, 0), braid: M(0x9a9ea3, 0.45, 0.8), copper: M(0xb87333, 0.35, 0.9),
+    frame: M(t.c_frame || frameC[0], frameC[1], frameC[2]), cast: M(0x3a3c3f, 0.72, 0.55), steel: M(0x8b9096, 0.4, 0.85), bright: M(0xd5d9dc, 0.2, 1), alu: M(0xb9bec2, 0.38, 0.9), black: M(0x141517, 0.6, 0.3), rubber: M(0x161616, 0.85, 0), bolt: M(0xa7a28c, 0.35, 0.9),
+    eng: M(t.c_engine || eng, 0.42, 0.35), cover: M(0x202326, 0.45, 0.3), rust: M(0x7a4b34, 0.8, 0.5), ex: M(t.c_exhaust || ex[0], ex[1], ex[2]), silic: M(t.c_intake || (t.intake === 'cold' ? 0x1763b8 : 0x1d1d1f), 0.55, 0.05), water: M(0x24272b, 0.75, 0), braid: M(0x9a9ea3, 0.45, 0.8), copper: M(0xb87333, 0.35, 0.9),
     airR: M(0xc62828, 0.5, 0), airB: M(0x1565c0, 0.5, 0), airY: M(0xe0a800, 0.5, 0), fuel: M(0x2b2f33, 0.55, 0.1), fuelR: M(0x6d4c41, 0.55, 0.1), wire: M(0x0f0f10, 0.8, 0), yellow: M(0xf2b705, 0.5, 0.1), fin: M(t.cooling === 'big' ? 0xc9ced2 : 0x4c5055, 0.5, 0.7),
-    tank: t.tanks === 'chrome' ? M(0xffffff, 0.05, 1) : M(0xb4b9bd, 0.36, 0.9), airT: t.airtank === 'alu' ? M(0xe8ebee, 0.1, 1) : M(0x23262a, 0.45, 0.5), bag: M(0x1a1a1b, 0.8, 0.05), disc: M(t.brakes === 'ceramic' ? 0x5b5f63 : 0x44474a, 0.35, 0.85), cal: M(0xc21f1f, 0.35, 0.3), turboH: M(t.turbo === 'vgt' ? 0x8a6bd0 : 0xc6cbd0, 0.25, 1),
+    tank: t.tanks === 'chrome' ? M(t.c_tanks || 0xffffff, 0.05, 1) : M(t.c_tanks || 0xb4b9bd, 0.36, 0.9), airT: t.airtank === 'alu' ? M(t.c_airtank || 0xe8ebee, 0.1, 1) : M(t.c_airtank || 0x23262a, 0.45, 0.5), bag: M(t.c_suspension || 0x1a1a1b, 0.8, 0.05), disc: M(t.c_brakes || (t.brakes === 'ceramic' ? 0x5b5f63 : 0x44474a), 0.35, 0.85), cal: M(0xc21f1f, 0.35, 0.3), turboH: M(t.turbo === 'vgt' ? 0x8a6bd0 : 0xc6cbd0, 0.25, 1),
   };
 }
 // cfg → { group, parts: Map(id → Group), mats, dispose() }

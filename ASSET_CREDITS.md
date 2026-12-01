@@ -52,3 +52,6 @@
 
 ## 遊戲裡的標示
 遊戲「⚙️ 設定 → 🎓 說明」最下面也列出 CC BY 素材的作者（CC BY 4.0 規定要標示）。
+
+## 車身文字字體（v64）
+- 從 jsDelivr 的 Fontsource 載入，沒有放在專案裡：Noto Sans TC、Noto Serif TC、LXGW WenKai TC、Huninn、Iansui、Yuji Boku、Dela Gothic One、Rampart One、DotGothic16、Racing Sans One、Black Ops One、Bungee、Orbitron、Pacifico、Monoton、Creepster、Press Start 2P（SIL Open Font License 1.1）、Permanent Marker（Apache License 2.0）

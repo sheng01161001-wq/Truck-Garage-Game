@@ -147,8 +147,9 @@ export function prepareModel(key, scene) {
   });
 }
 // 內裝顏色：座椅、門板飾條換色（保留皮革紋理）
-export function interiorTint(m, which) {
-  const c = { beige: { Seat: 0xc9b08a, Seat_Insert: 0xb89a70, Trim: 0x6b5a45, Skin: 0x8a755a }, red: { Seat: 0x8f1616, Seat_Insert: 0x1b1b1d, Trim: 0x2a1012, Skin: 0x3a1416 } }[which];
+export function interiorTint(m, which, own = '') {
+  const k = own ? { Seat: 1, Seat_Insert: 0.75, Trim: 0.45, Skin: 0.6 }[m.name] : 0; // 自己調的顏色：座椅最亮、飾條深一點
+  const c = own ? (k ? { [m.name]: new THREE.Color(own).multiplyScalar(k) } : null) : { beige: { Seat: 0xc9b08a, Seat_Insert: 0xb89a70, Trim: 0x6b5a45, Skin: 0x8a755a }, red: { Seat: 0x8f1616, Seat_Insert: 0x1b1b1d, Trim: 0x2a1012, Skin: 0x3a1416 } }[which];
   if (!c || !(m.name in c)) return null;
   const t = m.clone(); t.name = m.name; t.color.set(c[m.name]); t.userData = { ...m.userData, ao: false }; if (m.vertexColors) withAO(t, 0.06); return t;
 }

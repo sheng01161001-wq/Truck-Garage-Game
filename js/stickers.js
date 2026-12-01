@@ -1,5 +1,6 @@
 // v63 車身貼紙：全部用程式畫的原創圖案（不用圖檔）。畫的時候以「車頭在左邊」為準，另一側自動左右翻，文字不會反
 import { rng } from './util.js';
+import { makeGrad } from './lettering.js';
 
 export const STICKERS = [
   { id: 'none', name: '不貼', icon: '✖️', price: 0 },
@@ -27,7 +28,7 @@ export const STICKERS = [
 ];
 export const STICKER_DEFAULTS = {
   cabSticker: 'none', trailerSticker: 'none', cabStickerColor: '#ffffff', cabStickerColor2: '#ff9f1c', trailerStickerColor: '#1d3557', trailerStickerColor2: '#e63946',
-  cabStickerX: 0.05, cabStickerY: 0.14, cabStickerScale: 0.8, trailerStickerX: -0.32, trailerStickerY: 0, trailerStickerScale: 0.9, stickerText: '88',
+  cabStickerX: 0.05, cabStickerY: 0.14, cabStickerScale: 0.8, trailerStickerX: -0.32, trailerStickerY: 0, trailerStickerScale: 0.9, cabStickerGrad: 'off', cabStickerColor3: '#7b2ff7', trailerStickerGrad: 'off', trailerStickerColor3: '#ff9f1c', stickerText: '88',
 };
 const FONT = '"Arial Black","Microsoft JhengHei","PingFang TC",sans-serif';
 
@@ -90,21 +91,23 @@ function words(g, id, a, b, text) {
 // kx＝畫布橫向被拉扁的比例（車頭側面的畫布是正方形，實際車身不是），用來讓圓形維持圓形
 export function drawSticker(g, w, h, cfg, prefix, flip = false, kx = 1) {
   const id = cfg[prefix + 'Sticker']; if (!id || id === 'none') return;
-  const a = cfg[prefix + 'StickerColor'] || '#ffffff', b = cfg[prefix + 'StickerColor2'] || '#ff9f1c';
+  const a0 = cfg[prefix + 'StickerColor'] || '#ffffff', b = cfg[prefix + 'StickerColor2'] || '#ff9f1c';
   const u = Math.min(h * 0.5, w / (4.6 * kx)) * (cfg[prefix + 'StickerScale'] || 0.8), x = cfg[prefix + 'StickerX'] || 0, y = cfg[prefix + 'StickerY'] || 0;
   g.save(); g.translate(w * (0.5 + (flip ? -x : x)), h * (0.5 + y)); g.scale(u * kx, u);
+  const a = NO_GRAD.has(id) ? a0 : makeGrad(g, -2, -0.9, 4, 1.8, cfg[prefix + 'StickerGrad'], [a0, cfg[prefix + 'StickerColor3'], b]); // v64 貼紙漸層
   if (id === 'number' || id === 'text') words(g, id, a, b, cfg.stickerText);
   else if (D[id]) { if (flip) g.scale(-1, 1); D[id](g, a, b); }
   g.restore();
 }
+const NO_GRAD = new Set(['speed', 'blaze']); // 這兩款本來就是漸層
 // 選單的小圖
 const THUMB = new Map();
-export function stickerThumb(id, a, b, text) {
-  const key = [id, a, b, id === 'number' || id === 'text' ? text : ''].join();
+export function stickerThumb(id, a, b, text, grad = 'off', c3 = '') {
+  const key = [id, a, b, grad, c3, id === 'number' || id === 'text' ? text : ''].join();
   if (THUMB.has(key)) return THUMB.get(key);
   if (THUMB.size > 200) THUMB.clear();
   const c = document.createElement('canvas'); c.width = 192; c.height = 96; const g = c.getContext('2d'); g.fillStyle = '#4a5560'; g.fillRect(0, 0, 192, 96);
-  drawSticker(g, 192, 96, { cabSticker: id, cabStickerColor: a, cabStickerColor2: b, cabStickerScale: 0.95, stickerText: text }, 'cab');
+  drawSticker(g, 192, 96, { cabSticker: id, cabStickerColor: a, cabStickerColor2: b, cabStickerScale: 0.95, stickerText: text, cabStickerGrad: grad, cabStickerColor3: c3 }, 'cab');
   const url = c.toDataURL('image/png'); THUMB.set(key, url); return url;
 }
 

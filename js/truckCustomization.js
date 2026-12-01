@@ -13,6 +13,7 @@ export const AMBIENT_COLORS = { blue: 0x2f8cff, pink: 0xff4fc8, gold: 0xffb43a }
 
 // 輪框：沿用模型的立體輪框，只換表面
 export function rimMaterial(cfg, base) {
+  if (cfg.c_rims) return new THREE.MeshPhysicalMaterial({ color: cfg.c_rims, metalness: cfg.rims === 'chrome' || cfg.rims === 'gold' ? 1 : 0.55, roughness: cfg.rims === 'chrome' ? 0.06 : 0.26, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 1.2 });
   if (cfg.rims === 'chrome') return new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 1, roughness: 0.06, envMapIntensity: 1.4 });
   if (cfg.rims === 'gold') return new THREE.MeshPhysicalMaterial({ color: 0xffc24a, metalness: 1, roughness: 0.16, envMapIntensity: 1.3 });
   if (cfg.rims === 'color') return new THREE.MeshPhysicalMaterial({ color: base, metalness: 0.5, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });

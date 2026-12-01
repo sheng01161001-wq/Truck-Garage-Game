@@ -14,6 +14,7 @@ import { setCabDetail } from './js/cabDetail.js';
 import { NEW_DEFAULTS, NEW_CATALOG, NEW_KEYS, PART_TABS, perf, summary } from './js/partsCatalog.js';
 import { updateStreetLife } from './js/streetlife.js';
 import { STICKERS, STICKER_DEFAULTS, SPECIAL_COLORS, NEW_PAINTS, stickerThumb } from './js/stickers.js';
+import { FONTS, GRADS, TEXT_GRADS, FX, TEXT_DEFAULTS, TEXT_NUM, COLORABLE, CST_DEFAULTS, fontOf, fontCss, preloadFonts } from './js/lettering.js';
 import { createInspector } from './js/inspector.js';
 import { REAL_SPEC, realKey } from './js/truckParts.js';
 import { terrainReady } from './js/terrain.js';
@@ -28,7 +29,7 @@ import { clamp, wrapAngle } from './js/util.js';
 import { structHeights, deckBlocked } from './js/elevated.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v63';
+const VERSION = 'v64';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -181,8 +182,10 @@ const ownKey = (cat, id) => (SHARE_CAT[cat] || cat) + ':' + id;
 const itemOf = (cat, id) => catList(cat).find((i) => i.id === id);
 function isOwned(cat, id) { const it = itemOf(cat, id); return !!it && (it.price === 0 || !!save.testBak || save.owned.includes(ownKey(cat, id))); }
 const ITEM_KEYS = ['cabStyle', 'trailerType', 'paint', 'pattern', 'bumper', 'rims', 'stacks', 'lightbar', 'visor', 'spoiler', 'horn', 'glow', 'trailerPattern', 'tires', 'brakes', 'suspension', 'chassis', 'skirts', 'tanks', 'headlight', 'interior', 'ambient', 'engine', 'gbx', 'sidelights', 'cabacc'];
-Object.assign(DEFAULT_TRUCK, NEW_DEFAULTS, STICKER_DEFAULTS); ITEM_KEYS.push('cabSticker', 'trailerSticker'); Object.assign(CATALOG, NEW_CATALOG); ITEM_KEYS.push(...NEW_KEYS); // v59：新改裝分類（舊存檔沒有的欄位自動補原廠）
-const COLOR_KEYS = ['cabColor', 'cabColor2', 'patternColor', 'trailerColor', 'trailerColor2', 'trailerPatColor', 'cabStickerColor', 'cabStickerColor2', 'trailerStickerColor', 'trailerStickerColor2'];
+Object.assign(DEFAULT_TRUCK, NEW_DEFAULTS, STICKER_DEFAULTS, TEXT_DEFAULTS, CST_DEFAULTS, { patternColor2: '#ff3b30', patternGradient: 'off', trailerPatColor2: '#e63946', trailerPatGradient: 'off' }); // v64 文字、自己調色、彩繪漸層
+ ITEM_KEYS.push('cabSticker', 'trailerSticker'); Object.assign(CATALOG, NEW_CATALOG); ITEM_KEYS.push(...NEW_KEYS); // v59：新改裝分類（舊存檔沒有的欄位自動補原廠）
+const COLOR_KEYS = ['cabColor', 'cabColor2', 'patternColor', 'trailerColor', 'trailerColor2', 'trailerPatColor', 'cabStickerColor', 'cabStickerColor2', 'trailerStickerColor', 'trailerStickerColor2', 'cabStickerColor3', 'trailerStickerColor3', 'patternColor2', 'trailerPatColor2', ...['cab', 'trailer'].flatMap((p) => ['C1', 'C2', 'C3', 'FxC'].map((k) => p + 'Text' + k))];
+const GRAD_KEYS = ['cabGradient', 'trailerGradient', 'patternGradient', 'trailerPatGradient', 'cabStickerGrad', 'trailerStickerGrad'];
 const PALETTE = ['#b71c1c', '#e65100', '#f9a825', '#2e7d32', '#00695c', '#0277bd', '#1a237e', '#4a148c',
   '#ad1457', '#f5f5f5', '#9e9e9e', '#37474f', '#111111', '#5d4037', '#c0a062', '#00e5ff'];
 
@@ -233,7 +236,14 @@ function loadSave() {
       for (const p of ['cab', 'trailer']) { for (const k of ['StickerX', 'StickerY']) if (Number.isFinite(s.truck[p + k])) out.truck[p + k] = clamp(s.truck[p + k], -0.45, 0.45); if (Number.isFinite(s.truck[p + 'StickerScale'])) out.truck[p + 'StickerScale'] = clamp(s.truck[p + 'StickerScale'], 0.2, 2); }
       if (typeof s.truck.name === 'string') out.truck.name = s.truck.name.slice(0, 8);
       for (const k of ITEM_KEYS) if (typeof s.truck[k] === 'string') out.truck[k] = s.truck[k];
-      for (const k of ['cabGradient', 'trailerGradient']) if (['off', 'horizontal', 'vertical'].includes(s.truck[k])) out.truck[k] = s.truck[k];
+      for (const k of GRAD_KEYS) if (GRADS.some((g) => g[0] === s.truck[k])) out.truck[k] = s.truck[k];
+      for (const k of Object.keys(CST_DEFAULTS)) if (/^#[0-9a-f]{6}$/i.test(s.truck[k])) out.truck[k] = s.truck[k];
+      for (const p of ['cabText', 'trailerText']) {
+        if (typeof s.truck[p + 'Str'] === 'string') out.truck[p + 'Str'] = s.truck[p + 'Str'].slice(0, 16);
+        for (const [k, L] of [['Font', FONTS], ['Grad', TEXT_GRADS], ['Fx', FX]]) if (L.some((g) => g[0] === s.truck[p + k])) out.truck[p + k] = s.truck[p + k];
+        if (['on', 'off'].includes(s.truck[p + 'Italic'])) out.truck[p + 'Italic'] = s.truck[p + 'Italic'];
+        for (const [k, [a, b]] of Object.entries(TEXT_NUM)) if (Number.isFinite(s.truck[p + k])) out.truck[p + k] = clamp(s.truck[p + k], a, b);
+      }
       for (const k of ['cabDecalData', 'trailerDecalData']) if (typeof s.truck[k] === 'string' && s.truck[k].startsWith('data:image/')) out.truck[k] = s.truck[k];
       for (const k of ['cabDecalX','cabDecalY','trailerDecalX','trailerDecalY']) if (Number.isFinite(s.truck[k])) out.truck[k] = clamp(s.truck[k], -0.45, 0.45);
       for (const k of ['cabDecalScale','trailerDecalScale']) if (Number.isFinite(s.truck[k])) out.truck[k] = clamp(s.truck[k], 0.08, 0.9);
@@ -936,7 +946,7 @@ $('#envClose').onclick = () => $('#envPanel').classList.add('hidden');
 
 // ---- 車庫 ----
 const TABS = [
-  { id: 'model', name: '🚛 車型' }, { id: 'paint', name: '🎨 烤漆' }, { id: 'studio', name: '🖌️ 噴漆工坊' }, { id: 'pattern', name: '🔥 彩繪' }, { id: 'sticker', name: '🏷️ 貼紙' },
+  { id: 'model', name: '🚛 車型' }, { id: 'paint', name: '🎨 烤漆' }, { id: 'studio', name: '🖌️ 噴漆工坊' }, { id: 'pattern', name: '🔥 彩繪' }, { id: 'sticker', name: '🏷️ 貼紙' }, { id: 'text', name: '✍️ 文字' },
   { id: 'front', name: 'A 車頭' }, { id: 'body', name: 'B 車身' }, { id: 'under', name: 'C 底盤' }, { id: 'perf', name: 'D 引擎' }, { id: 'wheels', name: 'E 輪胎輪圈' }, { id: 'lights', name: 'F 燈光' }, { id: 'cabin', name: '🛋️ 內裝' }, { id: 'fun', name: '📯 喇叭' }, { id: 'trailer', name: '📦 拖車' },
   { id: 'fleet', name: '🏆 收藏車庫' }, { id: 'company', name: '🏢 物流經營' }, { id: 'test', name: '🧪 測試金幣' },
 ];
@@ -996,20 +1006,38 @@ const secHtml = (t) => `<div class="g-sec">${t}</div>`;
 function swatchHtml(key) {
   return `<div class="swatches">${PALETTE.map((c) => `<button class="sw ${draft[key] === c ? 'sel' : ''}" data-key="${key}" data-col="${c}" style="background:${c}"></button>`).join('')}</div>`;
 }
+// v64：顏色格、漸層選單、零件自己調色、文字
+const colIn = (key, label) => `<label>${label} <input type="color" data-studio="${key}" value="${draft[key] || '#ffffff'}"></label>`;
+const selIn = (key, label, list, extra = '') => `<label class="studio-select">${label}<select data-studio="${key}" ${extra}>${list.map(([v, n]) => `<option value="${v}" ${draft[key] === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+function cstHtml(cat) {
+  if (!COLORABLE[cat]) return '';
+  const v = draft['c_' + cat], need = { glow: 'off', ambient: 'off', sidelights: 'off', tireSpec: 'std', visor: 'off', spoiler: 'off', skirts: 'off', stacks: 'off', lightbar: 'off', worklight: 'off' }[cat];
+  return `<div class="cst"><label>🎨 ${COLORABLE[cat]}自己調色 <input type="color" data-cst="${cat}" value="${v || '#ff9f1c'}"></label>${v ? `<button data-cst-reset="${cat}">用原廠色</button>` : `<small>${need && draft[cat] === need ? '先選一款裝上' : '現在是原廠色'}</small>`}</div>`;
+}
+function textHtml(p, title) {
+  const k = p + 'Text', rng = (n, label, st = 0.01) => `<label>${label} <input type="range" min="${TEXT_NUM[n][0]}" max="${TEXT_NUM[n][1]}" step="${st}" data-stk="${k + n}" value="${draft[k + n]}"></label>`;
+  const str = escapeHtml(draft[k + 'Str'] || '卡車 88'), gr = draft[k + 'Grad'];
+  return secHtml(title) + `<input class="name-in" data-txt="${k}Str" maxlength="16" value="${escapeHtml(draft[k + 'Str'])}" placeholder="打字就會出現在車上（最多 16 個字）">
+    <div class="g-sec">字體</div><div class="font-grid">${FONTS.map(([id, n]) => `<button class="fnt ${draft[k + 'Font'] === id ? 'sel' : ''}" data-font="${k}Font" data-v="${id}"><b style='font:${fontCss(id, 22)}'>${str}</b><small>${n}</small></button>`).join('')}</div>
+    <div class="g-sec">顏色和漸層</div>${selIn(k + 'Grad', '漸層', TEXT_GRADS)}
+    <div class="studio-color-row">${['off', 'horizontal', 'vertical', 'diagonal', 'tri'].includes(gr) ? colIn(k + 'C1', '顏色一') + (gr === 'off' ? '' : colIn(k + 'C2', '顏色二')) + (gr === 'tri' ? colIn(k + 'C3', '顏色三') : '') : '<span class="studio-note">這種漸層的顏色是固定的</span>'}</div>
+    <div class="studio-color-row">${selIn(k + 'Fx', '效果', FX)}${draft[k + 'Fx'] === 'none' ? '' : colIn(k + 'FxC', '效果顏色')}</div>${selIn(k + 'Italic', '斜體', [['off', '正常'], ['on', '往前斜']])}
+    <div class="art-controls">${rng('X', '前後位置')}${rng('Y', '上下位置')}${rng('S', '大小')}${rng('R', '傾斜角度', 1)}${rng('K', '字距')}</div>`;
+}
 function specialHtml() {
   return `<div class="sp-grid">${SPECIAL_COLORS.map(([n, c, c2, gr, p], i) => `<button class="sp ${draft.cabColor === c && draft.cabColor2 === c2 && draft.paint === p ? 'sel' : ''}" data-sp="${i}"><i style="background:linear-gradient(135deg,${c} 30%,${c2})"></i><b>${n}</b><small>${itemOf('paint', p).name}${isOwned('paint', p) ? '' : ` 💰${itemOf('paint', p).price}`}</small></button>`).join('')}</div>`;
 }
 function stickerHtml(p, title) {
   const k = p + 'Sticker', num = (key, min, max, label) => `<label>${label} <input type="range" min="${min}" max="${max}" step="0.01" data-stk="${k + key}" value="${draft[k + key] ?? 0}"></label>`;
-  return secHtml(title) + `<div class="studio-color-row"><label>顏色一 <input type="color" data-studio="${k}Color" value="${draft[k + 'Color']}"></label><label>顏色二 <input type="color" data-studio="${k}Color2" value="${draft[k + 'Color2']}"></label></div>
+  return secHtml(title) + `<div class="studio-color-row">${colIn(k + 'Color', '顏色一')}${colIn(k + 'Color2', '顏色二')}</div>${selIn(k + 'Grad', '顏色一漸層', GRADS)}${draft[k + 'Grad'] === 'off' ? '' : `<div class="studio-color-row single">${colIn(k + 'Color3', '漸層到')}</div>`}
     <div class="art-controls">${num('X', -0.45, 0.45, '前後位置')}${num('Y', -0.45, 0.45, '上下位置')}${num('Scale', 0.2, 2, '大小')}</div>` + cardsHtml(k);
 }
 function cardsHtml(cat) {
   return `<div class="g-cards">${catList(cat).map((it) => {
     const sel = draft[cat] === it.id, owned = isOwned(cat, it.id);
     const pr = owned ? `<span class="pr own">${sel ? '✔ 使用中' : '已擁有'}</span>` : `<span class="pr">💰 ${it.price}</span>`;
-    return `<button class="card ${sel ? 'sel' : ''}" data-cat="${cat}" data-id="${it.id}">${SHARE_CAT[cat] === 'sticker' && it.id !== 'none' ? `<img class="stk" alt="" src="${stickerThumb(it.id, draft[cat + 'Color'], draft[cat + 'Color2'], draft.stickerText)}">` : `<span class="ic">${it.icon}</span>`}<span class="nm">${it.name}</span>${pr}</button>`;
-  }).join('')}</div>`;
+    return `<button class="card ${sel ? 'sel' : ''}" data-cat="${cat}" data-id="${it.id}">${SHARE_CAT[cat] === 'sticker' && it.id !== 'none' ? `<img class="stk" alt="" src="${stickerThumb(it.id, draft[cat + 'Color'], draft[cat + 'Color2'], draft.stickerText, draft[cat + 'Grad'], draft[cat + 'Color3'])}">` : `<span class="ic">${it.icon}</span>`}<span class="nm">${it.name}</span>${pr}</button>`;
+  }).join('')}</div>` + cstHtml(cat);
 }
 const repairCost = () => Math.round(save.damage * 250);
 const fuelCost = () => Math.round((1 - save.fuel) * 60);
@@ -1017,12 +1045,12 @@ function renderGarage() {
   $('#gTabs').innerHTML = TABS.map((t) => `<button class="g-tab ${S.gTab === t.id ? 'sel' : ''}" data-tab="${t.id}">${t.name}</button>`).join('');
   let h = '';
   if (S.gTab === 'model') h = secHtml(CATALOG.cabStyle.title) + cardsHtml('cabStyle') + secHtml(CATALOG.trailerType.title) + cardsHtml('trailerType');
-  else if (S.gTab === 'paint') h = secHtml('車身顏色（免費換）') + swatchHtml('cabColor') + `<div class="studio-color-row" style="margin-top:10px"><label>自己調色 <input type="color" data-studio="cabColor" value="${draft.cabColor}"></label><label>第二色 <input type="color" data-studio="cabColor2" value="${draft.cabColor2 || '#ffb000'}"></label></div>` + secHtml('特調色（一按就換好顏色＋烤漆）') + specialHtml() + secHtml('特殊烤漆（套在現在的顏色上）') + cardsHtml('paint');
+  else if (S.gTab === 'paint') h = secHtml('車身顏色（免費換）') + swatchHtml('cabColor') + `<div class="studio-color-row" style="margin-top:10px">${colIn('cabColor', '自己調色')}${colIn('cabColor2', '第二色')}</div>` + selIn('cabGradient', '車頭漸層', GRADS) + secHtml('特調色（一按就換好顏色＋烤漆）') + specialHtml() + secHtml('特殊烤漆（套在現在的顏色上）') + cardsHtml('paint');
   else if (S.gTab === 'studio') h = `<div class="studio-intro"><b>PAINT LAB / 客製烤漆工作室</b><small>即時套用車頭與拖車顏色、雙色漸層及彩繪配置</small></div>
     ${secHtml('車頭主色')}<div class="studio-color-row"><label>主色 <input type="color" data-studio="cabColor" value="${draft.cabColor}"></label><label>第二色 <input type="color" data-studio="cabColor2" value="${draft.cabColor2 || '#ffb000'}"></label></div>
-    <label class="studio-select">車頭漸層方向<select data-studio="cabGradient"><option value="off" ${draft.cabGradient === 'off' ? 'selected' : ''}>單色烤漆</option><option value="horizontal" ${draft.cabGradient === 'horizontal' ? 'selected' : ''}>左右雙色漸層</option><option value="vertical" ${draft.cabGradient === 'vertical' ? 'selected' : ''}>上下雙色漸層</option></select></label>
+    ${selIn('cabGradient', '車頭漸層方向', GRADS)}
     ${secHtml('拖車主色')}<div class="studio-color-row"><label>主色 <input type="color" data-studio="trailerColor" value="${draft.trailerColor}"></label><label>第二色 <input type="color" data-studio="trailerColor2" value="${draft.trailerColor2 || '#9aa7b4'}"></label></div>
-    <label class="studio-select">拖車漸層方向<select data-studio="trailerGradient"><option value="off" ${draft.trailerGradient === 'off' ? 'selected' : ''}>單色烤漆</option><option value="horizontal" ${draft.trailerGradient === 'horizontal' ? 'selected' : ''}>左右雙色漸層</option><option value="vertical" ${draft.trailerGradient === 'vertical' ? 'selected' : ''}>上下雙色漸層</option></select></label>
+    ${selIn('trailerGradient', '拖車漸層方向', GRADS)}
     ${secHtml('特殊烤漆效果')} ${cardsHtml('paint')}
     ${secHtml('車頭彩繪顏色')}<div class="studio-color-row single"><label>圖案顏色 <input type="color" data-studio="patternColor" value="${draft.patternColor}"></label></div>
     ${secHtml('車頭彩繪圖案')} ${cardsHtml('pattern')}
@@ -1047,19 +1075,20 @@ function renderGarage() {
   else if (S.gTab === 'sticker') h = '<div class="studio-note">買一次，車頭和拖車都能貼。貼紙會自動朝向車頭，左右兩邊都對。拖車的貼紙要看廂型貨櫃最清楚。</div>'
     + secHtml('號碼／文字貼紙要寫什麼（最多 10 個字）') + `<input class="name-in" id="stkText" maxlength="10" value="${escapeHtml(draft.stickerText)}" placeholder="例如：88">`
     + stickerHtml('cab', '🚛 車頭貼紙') + stickerHtml('trailer', '📦 拖車貼紙');
+  else if (S.gTab === 'text') { preloadFonts(); h = '<div class="studio-note">打字後馬上會出現在車上，左右兩側的字都不會反。有些字體只有英數或部分中文字，缺的字會自動用黑體。拖車打了文字，就會換掉原本的名字。</div>' + textHtml('cab', '🚛 車頭文字') + textHtml('trailer', '📦 拖車文字'); }
   else if (S.gTab === 'test') h = save.testBak
     ? `<div class="studio-note"><b>🧪 測試模式開著</b>：金幣花不完，所有零件、烤漆、貼紙點了直接裝上，不用按買。<br>關掉以後，金幣、車庫、公司和測試時買的卡車會回到開之前的樣子（測試時送貨賺的錢會加回去）。</div><button class="big-act red" data-test="off">關掉測試模式（恢復原狀）</button><button class="big-act gold" data-test="keep">關掉測試模式（保留現在的改裝）</button>`
     : `<div class="studio-note"><b>🧪 測試模式</b>：金幣無限、全部零件都能直接裝，用來看改裝的樣子。關掉會恢復原狀。</div><button class="big-act gold" data-test="on">打開測試模式</button>
       ${secHtml('直接調整金幣')}<div class="studio-color-row"><label>金幣 <input id="coinIn" type="number" min="0" max="99999999" step="1000" value="${save.coins}" style="width:130px"></label><button class="opt sel" data-test="set">設定</button></div>
       <div class="opts"><button class="opt" data-test="+10000">＋1 萬</button><button class="opt" data-test="+100000">＋10 萬</button><button class="opt" data-test="+1000000">＋100 萬</button><button class="opt" data-test="zero">歸零</button></div>`;
-  else if (S.gTab === 'pattern') h = secHtml('彩繪圖案') + cardsHtml('pattern') + secHtml('彩繪顏色（免費換）') + swatchHtml('patternColor');
+  else if (S.gTab === 'pattern') h = secHtml('彩繪圖案') + cardsHtml('pattern') + secHtml('彩繪顏色（免費換）') + swatchHtml('patternColor') + `<div class="studio-color-row" style="margin-top:10px">${colIn('patternColor', '自己調色')}${colIn('patternColor2', '第二色')}</div>` + selIn('patternGradient', '彩繪漸層（迷彩、火焰、彩虹除外）', GRADS);
   else if (PART_TABS[S.gTab] && S.gTab !== 'perf') h = (S.gTab === 'under' ? '<div class="studio-note">按左下「🔍 透視檢修」可以看到整個底盤，裝上去馬上變。</div>' : '') + PART_TABS[S.gTab].cats.map((c) => secHtml(CATALOG[c].title) + cardsHtml(c)).join('');
   else if (S.gTab === 'perf') h = `<div class="studio-note">這些零件會真的改變開車的感覺：引擎、渦輪、進氣影響動力，冷卻影響水溫；輪胎、煞車、懸吊在「C 底盤」「E 輪胎輪圈」。</div>` + PART_TABS.perf.cats.map((c) => secHtml(CATALOG[c].title) + cardsHtml(c)).join('') + '<div class="studio-note">公司的引擎調校、節能升級在「🏢 物流經營」分頁（全車隊都有效）。</div>';
   else if (S.gTab === 'cabin') h = `<div class="studio-note">內裝在駕駛座視角（📷 鏡頭 →「駕駛座」）看得到。</div>` + ['interior', 'ambient', 'cabacc'].map((c) => secHtml(CATALOG[c].title) + cardsHtml(c)).join('');
   else if (S.gTab === 'fun') h = ['horn'].map((c) => secHtml(CATALOG[c].title) + cardsHtml(c)).join('');
   else if (S.gTab === 'trailer') {
-    h = '<div class="studio-note">送貨時的拖車種類由訂單決定（廂型／平板／砂石斗），這裡的顏色和彩繪會用在你接的每一台拖車上。</div>' + secHtml('拖車顏色（免費換）') + swatchHtml('trailerColor') + secHtml('拖車彩繪（買過的圖案都能用）') + cardsHtml('trailerPattern')
-      + secHtml('拖車彩繪顏色（免費換）') + swatchHtml('trailerPatColor')
+    h = '<div class="studio-note">送貨時的拖車種類由訂單決定（廂型／平板／砂石斗），這裡的顏色和彩繪會用在你接的每一台拖車上。</div>' + secHtml('拖車顏色（免費換）') + swatchHtml('trailerColor') + `<div class="studio-color-row" style="margin-top:10px">${colIn('trailerColor', '自己調色')}${colIn('trailerColor2', '第二色')}</div>` + selIn('trailerGradient', '拖車漸層', GRADS) + secHtml('拖車彩繪（買過的圖案都能用）') + cardsHtml('trailerPattern')
+      + secHtml('拖車彩繪顏色（免費換）') + swatchHtml('trailerPatColor') + `<div class="studio-color-row" style="margin-top:10px">${colIn('trailerPatColor', '自己調色')}${colIn('trailerPatColor2', '第二色')}</div>` + selIn('trailerPatGradient', '彩繪漸層', GRADS)
       + secHtml('寫在拖車上的名字（最多 8 個字）') + `<input class="name-in" id="nameIn" maxlength="8" value="${escapeHtml(draft.name)}" placeholder="例如：小明號">`;
   }
   else if (S.gTab === 'fleet') {
@@ -1290,7 +1319,25 @@ $('#gBody').addEventListener('click', (e) => {
 $('#gBody').addEventListener('change', (e) => {
   const el = e.target.closest('[data-studio]'); if (!el) return;
   const key = el.dataset.studio; draft[key] = el.value; save.truck[key] = el.value; persist();
-  focusShowroomPart(key.startsWith('trailer') ? 'trailer' : key.startsWith('cabSticker') ? 'side' : 'paint'); rebuildRig(draft); Snd.click(); if (key.includes('Sticker')) renderGarage();
+  focusShowroomPart(key.startsWith('trailer') ? 'trailer' : key.startsWith('cabSticker') || key.startsWith('cabText') ? 'side' : 'paint'); rebuildRig(draft); Snd.click(); if (key.includes('Sticker') || key.includes('Text') || el.tagName === 'SELECT') renderGarage();
+});
+// v64：拉顏色時車上即時變（放開才存檔）；零件調色在檢修面板也能用
+let colTimer = 0;
+const liveRig = (ms = 110) => { clearTimeout(colTimer); colTimer = setTimeout(() => { if (inGarage()) rebuildRig(draft); }, ms); };
+document.addEventListener('input', (e) => {
+  const el = e.target; if (!el.dataset) return;
+  if (el.dataset.cst) { draft['c_' + el.dataset.cst] = save.truck['c_' + el.dataset.cst] = el.value; liveRig(); }
+  else if (el.dataset.studio && el.type === 'color') { draft[el.dataset.studio] = save.truck[el.dataset.studio] = el.value; liveRig(); }
+  else if (el.dataset.txt) { draft[el.dataset.txt] = save.truck[el.dataset.txt] = el.value.slice(0, 16); liveRig(300); }
+});
+document.addEventListener('change', (e) => {
+  const d = e.target.dataset; if (!d) return;
+  if (d.cst) { draft['c_' + d.cst] = save.truck['c_' + d.cst] = e.target.value; persist(); liveRig(0); if (!insp.on) focusShowroomPart(focusForItem(d.cst)); renderGarage(); insp.refreshCard(); }
+  else if (d.txt) { persist(); renderGarage(); }
+});
+document.addEventListener('click', (e) => {
+  const r = e.target.closest('[data-cst-reset]'); if (r) { draft['c_' + r.dataset.cstReset] = save.truck['c_' + r.dataset.cstReset] = ''; persist(); Snd.click(); rebuildRig(draft); renderGarage(); insp.refreshCard(); return; }
+  const f = e.target.closest('[data-font]'); if (f) { draft[f.dataset.font] = save.truck[f.dataset.font] = f.dataset.v; persist(); Snd.click(); rebuildRig(draft); renderGarage(); }
 });
 $('#gBody').addEventListener('input', (e) => {
   const el = e.target.closest('[data-stk]'); if (!el) return;
@@ -1374,6 +1421,7 @@ function focusForItem(cat) {
 function selectItem(cat, id) {
   Snd.init();
   if (S.pending && S.pending.cat !== cat) draft[S.pending.cat] = save.truck[S.pending.cat];
+  if (draft[cat] !== id && draft['c_' + cat] && id !== 'off' && !['visor', 'spoiler', 'skirts', 'stacks', 'lightbar', 'worklight', 'engine', 'intake', 'exhaust', 'brakes', 'suspension', 'airtank'].includes(cat)) draft['c_' + cat] = save.truck['c_' + cat] = ''; // 換成別款＝用那一款的顏色（之後可以再調）
   draft[cat] = id;
   if (isOwned(cat, id)) { save.truck[cat] = id; persist(); S.pending = null; Snd.click(); } else S.pending = { cat, id };
   if (cat === 'horn') Snd.horn(id);
@@ -2206,6 +2254,7 @@ function perfTick(realDt) {
   if (save.settings.fps) { fpsShowT -= realDt; if (fpsShowT <= 0) { fpsShowT = 0.5; $('#fpsBox').textContent = `${Math.round(1 / fpsEma)} FPS｜解析度 ${Math.round(pr / prBase * 100)}%`; } }
   $('#fpsBox').classList.toggle('hidden', !save.settings.fps);
   if (S.mode === 'title') return;
+  if (inGarage()) { prT = 0; fpsEma = 1 / 60; return; } // v64：改裝廠一直重做車子，不算卡
   prT += realDt; if (prT < 2) return;
   if (fpsEma > (IS_TOUCH ? 1 / 40 : 1 / 28) && pr > Math.min(prBase, Math.max(0.6, prBase * 0.55)) + 0.001) { pr = Math.max(Math.min(prBase, 0.6), pr - 0.1); prT = 0; applyPR(); }
   S.slowT = fpsEma > 1 / 22 ? (S.slowT || 0) + realDt : 0; // 要連續卡 8 秒才問（剛進遊戲的頓一下不算）
