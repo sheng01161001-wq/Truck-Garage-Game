@@ -13,6 +13,7 @@ import { createWetReflection, WET } from './js/wetroad.js';
 import { setCabDetail } from './js/cabDetail.js';
 import { NEW_DEFAULTS, NEW_CATALOG, NEW_KEYS, PART_TABS, perf, summary } from './js/partsCatalog.js';
 import { updateStreetLife } from './js/streetlife.js';
+import { STICKERS, STICKER_DEFAULTS, SPECIAL_COLORS, NEW_PAINTS, stickerThumb } from './js/stickers.js';
 import { createInspector } from './js/inspector.js';
 import { REAL_SPEC, realKey } from './js/truckParts.js';
 import { terrainReady } from './js/terrain.js';
@@ -27,7 +28,7 @@ import { clamp, wrapAngle } from './js/util.js';
 import { structHeights, deckBlocked } from './js/elevated.js';
 import { groundAt, surfaceY, hwBlocked, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v62';
+const VERSION = 'v63';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -172,13 +173,16 @@ const CATALOG = {
     { id: 'rainbow', name: '彩虹閃爍', icon: '🌈', price: 350 },
   ] },
 };
-const catList = (cat) => CATALOG[cat === 'trailerPattern' ? 'pattern' : cat].items;
-const ownKey = (cat, id) => (cat === 'trailerPattern' ? 'pattern' : cat) + ':' + id;
+// v63：新烤漆、車身貼紙（車頭和拖車共用同一份貼紙，買一次兩邊都能貼）
+CATALOG.paint.items.push(...NEW_PAINTS); CATALOG.sticker = { title: '車身貼紙', items: STICKERS };
+const SHARE_CAT = { trailerPattern: 'pattern', cabSticker: 'sticker', trailerSticker: 'sticker' };
+const catList = (cat) => CATALOG[SHARE_CAT[cat] || cat].items;
+const ownKey = (cat, id) => (SHARE_CAT[cat] || cat) + ':' + id;
 const itemOf = (cat, id) => catList(cat).find((i) => i.id === id);
-function isOwned(cat, id) { const it = itemOf(cat, id); return !!it && (it.price === 0 || save.owned.includes(ownKey(cat, id))); }
+function isOwned(cat, id) { const it = itemOf(cat, id); return !!it && (it.price === 0 || !!save.testBak || save.owned.includes(ownKey(cat, id))); }
 const ITEM_KEYS = ['cabStyle', 'trailerType', 'paint', 'pattern', 'bumper', 'rims', 'stacks', 'lightbar', 'visor', 'spoiler', 'horn', 'glow', 'trailerPattern', 'tires', 'brakes', 'suspension', 'chassis', 'skirts', 'tanks', 'headlight', 'interior', 'ambient', 'engine', 'gbx', 'sidelights', 'cabacc'];
-Object.assign(DEFAULT_TRUCK, NEW_DEFAULTS); Object.assign(CATALOG, NEW_CATALOG); ITEM_KEYS.push(...NEW_KEYS); // v59：新改裝分類（舊存檔沒有的欄位自動補原廠）
-const COLOR_KEYS = ['cabColor', 'cabColor2', 'patternColor', 'trailerColor', 'trailerColor2', 'trailerPatColor'];
+Object.assign(DEFAULT_TRUCK, NEW_DEFAULTS, STICKER_DEFAULTS); ITEM_KEYS.push('cabSticker', 'trailerSticker'); Object.assign(CATALOG, NEW_CATALOG); ITEM_KEYS.push(...NEW_KEYS); // v59：新改裝分類（舊存檔沒有的欄位自動補原廠）
+const COLOR_KEYS = ['cabColor', 'cabColor2', 'patternColor', 'trailerColor', 'trailerColor2', 'trailerPatColor', 'cabStickerColor', 'cabStickerColor2', 'trailerStickerColor', 'trailerStickerColor2'];
 const PALETTE = ['#b71c1c', '#e65100', '#f9a825', '#2e7d32', '#00695c', '#0277bd', '#1a237e', '#4a148c',
   '#ad1457', '#f5f5f5', '#9e9e9e', '#37474f', '#111111', '#5d4037', '#c0a062', '#00e5ff'];
 
@@ -189,6 +193,7 @@ function loadSave() {
     settings: { time: 'day', weather: 'clear', quality: PHONE ? 'low' : 'high', traffic: 'normal', volume: 1, post: true, mirrors: true, fps: false, glb: true, gearbox: 'auto', steer: 'normal', shake: true, autoLights: true, air: false, ar: true, revAssist: true }, odo: 0, loan: 0, loanT: 0, ledger: [], xp: 0, garages: [], ver: SAVE_VER, ach: [], flags: {} };
   if (s && typeof s === 'object') {
     if (Number.isFinite(s.coins) && s.coins >= 0) out.coins = Math.floor(s.coins);
+    if (s.testBak && typeof s.testBak === 'object' && Number.isFinite(s.testBak.coins) && Array.isArray(s.testBak.owned) && s.testBak.truck && typeof s.testBak.truck === 'object') out.testBak = s.testBak; // v63 測試模式
     if (Array.isArray(s.owned)) out.owned = s.owned.filter((x) => typeof x === 'string');
     if (Array.isArray(s.fleet)) out.fleet = s.fleet.filter((v) => v && typeof v.id === 'string' && v.truck && typeof v.truck === 'object').slice(0, 8).map((v) => ({ id: v.id.slice(0, 40), name: String(v.name || '我的卡車').slice(0, 16), truck: { ...DEFAULT_TRUCK, ...v.truck }, photo: typeof v.photo === 'string' && v.photo.startsWith('data:image/') ? v.photo : '', savedAt: Number.isFinite(v.savedAt) ? v.savedAt : Date.now(), bought: Number.isFinite(v.bought) ? clamp(Math.round(v.bought), 0, 100000) : 0 }));
     if (s.company && typeof s.company === 'object') {
@@ -224,6 +229,8 @@ function loadSave() {
     if (Array.isArray(s.ledger)) out.ledger = s.ledger.filter((e) => e && Number.isFinite(e.v) && typeof e.cat === 'string').slice(0, 200).map((e) => ({ t: Number(e.t) || 0, cat: e.cat.slice(0, 12), note: String(e.note || '').slice(0, 40), v: Math.round(e.v) }));
     if (s.truck && typeof s.truck === 'object') {
       for (const k of COLOR_KEYS) if (/^#[0-9a-f]{6}$/i.test(s.truck[k])) out.truck[k] = s.truck[k];
+      if (typeof s.truck.stickerText === 'string') out.truck.stickerText = s.truck.stickerText.slice(0, 10);
+      for (const p of ['cab', 'trailer']) { for (const k of ['StickerX', 'StickerY']) if (Number.isFinite(s.truck[p + k])) out.truck[p + k] = clamp(s.truck[p + k], -0.45, 0.45); if (Number.isFinite(s.truck[p + 'StickerScale'])) out.truck[p + 'StickerScale'] = clamp(s.truck[p + 'StickerScale'], 0.2, 2); }
       if (typeof s.truck.name === 'string') out.truck.name = s.truck.name.slice(0, 8);
       for (const k of ITEM_KEYS) if (typeof s.truck[k] === 'string') out.truck[k] = s.truck[k];
       for (const k of ['cabGradient', 'trailerGradient']) if (['off', 'horizontal', 'vertical'].includes(s.truck[k])) out.truck[k] = s.truck[k];
@@ -277,10 +284,13 @@ while (save.company.fleetUnits.length < Math.max(0, save.company.trucks - 1)) sa
 save.company.fleetUnits = save.company.fleetUnits.slice(0, Math.max(0, save.company.trucks - 1));
 for (const k of ITEM_KEYS) if (!isOwned(k, save.truck[k])) save.truck[k] = DEFAULT_TRUCK[k];
 // v35：收支帳本（每一筆收入、支出都記下來，最多 200 筆）
+const TEST_COINS = 999999;
 function money(amount, cat, note = '') {
   amount = Math.round(amount); if (!amount) return;
   if (amount < 0) amount = -Math.min(save.coins, -amount); // 錢不夠就扣到 0
-  save.coins += amount;
+  if (save.testBak) { // 測試模式：花錢不扣、不記帳；送貨和獎勵賺的記著，關掉後會加回去
+    save.coins = TEST_COINS; if (amount < 0 || !['送貨', '獎勵'].includes(cat)) return; save.testBak.coins += amount;
+  } else save.coins += amount;
   const L0 = save.ledger && save.ledger[0];
   if (L0 && L0.cat === cat && L0.note === note && Date.now() - L0.t < 60000 && Math.sign(L0.v) === Math.sign(amount)) { L0.v += amount; L0.t = Date.now(); } // 加油這種一點一點扣的合成一筆
   else save.ledger = [{ t: Date.now(), cat, note, v: amount }, ...(save.ledger || [])].slice(0, 200);
@@ -770,7 +780,7 @@ window.addEventListener('blur', () => { touchPts.clear(); pinch0 = 0; S.gDrag = 
 let toastTimer = 0;
 function toast(msg, ms = 2200) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms); }
 function popup(msg) { const p = $('#popup'); p.textContent = msg; p.classList.remove('show'); void p.offsetWidth; p.classList.add('show'); }
-function updateCoins() { $('#coinNum').textContent = save.coins; $('#gCoins').textContent = save.coins; }
+function updateCoins() { const t = save.testBak ? '測試 ∞' : save.coins; $('#coinNum').textContent = t; $('#gCoins').textContent = t; }
 function honk() { Snd.init(); if (S.hornT > 0) return; S.hornT = 0.4; Snd.horn(save.truck.horn); }
 // v40：L 依序：關 → 近燈 → 遠燈 → 關
 function toggleLights() {
@@ -926,9 +936,9 @@ $('#envClose').onclick = () => $('#envPanel').classList.add('hidden');
 
 // ---- 車庫 ----
 const TABS = [
-  { id: 'model', name: '🚛 車型' }, { id: 'paint', name: '🎨 烤漆' }, { id: 'studio', name: '🖌️ 噴漆工坊' }, { id: 'pattern', name: '🔥 彩繪' },
+  { id: 'model', name: '🚛 車型' }, { id: 'paint', name: '🎨 烤漆' }, { id: 'studio', name: '🖌️ 噴漆工坊' }, { id: 'pattern', name: '🔥 彩繪' }, { id: 'sticker', name: '🏷️ 貼紙' },
   { id: 'front', name: 'A 車頭' }, { id: 'body', name: 'B 車身' }, { id: 'under', name: 'C 底盤' }, { id: 'perf', name: 'D 引擎' }, { id: 'wheels', name: 'E 輪胎輪圈' }, { id: 'lights', name: 'F 燈光' }, { id: 'cabin', name: '🛋️ 內裝' }, { id: 'fun', name: '📯 喇叭' }, { id: 'trailer', name: '📦 拖車' },
-  { id: 'fleet', name: '🏆 收藏車庫' }, { id: 'company', name: '🏢 物流經營' },
+  { id: 'fleet', name: '🏆 收藏車庫' }, { id: 'company', name: '🏢 物流經營' }, { id: 'test', name: '🧪 測試金幣' },
 ];
 function openGarage() {
   if (S.mode !== 'drive') return;
@@ -986,11 +996,19 @@ const secHtml = (t) => `<div class="g-sec">${t}</div>`;
 function swatchHtml(key) {
   return `<div class="swatches">${PALETTE.map((c) => `<button class="sw ${draft[key] === c ? 'sel' : ''}" data-key="${key}" data-col="${c}" style="background:${c}"></button>`).join('')}</div>`;
 }
+function specialHtml() {
+  return `<div class="sp-grid">${SPECIAL_COLORS.map(([n, c, c2, gr, p], i) => `<button class="sp ${draft.cabColor === c && draft.cabColor2 === c2 && draft.paint === p ? 'sel' : ''}" data-sp="${i}"><i style="background:linear-gradient(135deg,${c} 30%,${c2})"></i><b>${n}</b><small>${itemOf('paint', p).name}${isOwned('paint', p) ? '' : ` 💰${itemOf('paint', p).price}`}</small></button>`).join('')}</div>`;
+}
+function stickerHtml(p, title) {
+  const k = p + 'Sticker', num = (key, min, max, label) => `<label>${label} <input type="range" min="${min}" max="${max}" step="0.01" data-stk="${k + key}" value="${draft[k + key] ?? 0}"></label>`;
+  return secHtml(title) + `<div class="studio-color-row"><label>顏色一 <input type="color" data-studio="${k}Color" value="${draft[k + 'Color']}"></label><label>顏色二 <input type="color" data-studio="${k}Color2" value="${draft[k + 'Color2']}"></label></div>
+    <div class="art-controls">${num('X', -0.45, 0.45, '前後位置')}${num('Y', -0.45, 0.45, '上下位置')}${num('Scale', 0.2, 2, '大小')}</div>` + cardsHtml(k);
+}
 function cardsHtml(cat) {
   return `<div class="g-cards">${catList(cat).map((it) => {
     const sel = draft[cat] === it.id, owned = isOwned(cat, it.id);
     const pr = owned ? `<span class="pr own">${sel ? '✔ 使用中' : '已擁有'}</span>` : `<span class="pr">💰 ${it.price}</span>`;
-    return `<button class="card ${sel ? 'sel' : ''}" data-cat="${cat}" data-id="${it.id}"><span class="ic">${it.icon}</span><span class="nm">${it.name}</span>${pr}</button>`;
+    return `<button class="card ${sel ? 'sel' : ''}" data-cat="${cat}" data-id="${it.id}">${SHARE_CAT[cat] === 'sticker' && it.id !== 'none' ? `<img class="stk" alt="" src="${stickerThumb(it.id, draft[cat + 'Color'], draft[cat + 'Color2'], draft.stickerText)}">` : `<span class="ic">${it.icon}</span>`}<span class="nm">${it.name}</span>${pr}</button>`;
   }).join('')}</div>`;
 }
 const repairCost = () => Math.round(save.damage * 250);
@@ -999,7 +1017,7 @@ function renderGarage() {
   $('#gTabs').innerHTML = TABS.map((t) => `<button class="g-tab ${S.gTab === t.id ? 'sel' : ''}" data-tab="${t.id}">${t.name}</button>`).join('');
   let h = '';
   if (S.gTab === 'model') h = secHtml(CATALOG.cabStyle.title) + cardsHtml('cabStyle') + secHtml(CATALOG.trailerType.title) + cardsHtml('trailerType');
-  else if (S.gTab === 'paint') h = secHtml('車身顏色（免費換）') + swatchHtml('cabColor') + secHtml('特殊烤漆') + cardsHtml('paint');
+  else if (S.gTab === 'paint') h = secHtml('車身顏色（免費換）') + swatchHtml('cabColor') + `<div class="studio-color-row" style="margin-top:10px"><label>自己調色 <input type="color" data-studio="cabColor" value="${draft.cabColor}"></label><label>第二色 <input type="color" data-studio="cabColor2" value="${draft.cabColor2 || '#ffb000'}"></label></div>` + secHtml('特調色（一按就換好顏色＋烤漆）') + specialHtml() + secHtml('特殊烤漆（套在現在的顏色上）') + cardsHtml('paint');
   else if (S.gTab === 'studio') h = `<div class="studio-intro"><b>PAINT LAB / 客製烤漆工作室</b><small>即時套用車頭與拖車顏色、雙色漸層及彩繪配置</small></div>
     ${secHtml('車頭主色')}<div class="studio-color-row"><label>主色 <input type="color" data-studio="cabColor" value="${draft.cabColor}"></label><label>第二色 <input type="color" data-studio="cabColor2" value="${draft.cabColor2 || '#ffb000'}"></label></div>
     <label class="studio-select">車頭漸層方向<select data-studio="cabGradient"><option value="off" ${draft.cabGradient === 'off' ? 'selected' : ''}>單色烤漆</option><option value="horizontal" ${draft.cabGradient === 'horizontal' ? 'selected' : ''}>左右雙色漸層</option><option value="vertical" ${draft.cabGradient === 'vertical' ? 'selected' : ''}>上下雙色漸層</option></select></label>
@@ -1026,6 +1044,14 @@ function renderGarage() {
       <button class="art-remove" data-art-remove="trailer">移除拖車圖片</button>
     </div>
     <div class="studio-note">圖片會縮圖後保存在本機存檔。可在預覽區直接拖曳圖案定位，也可用滑桿微調；車頭與拖車各自獨立儲存。</div>`;
+  else if (S.gTab === 'sticker') h = '<div class="studio-note">買一次，車頭和拖車都能貼。貼紙會自動朝向車頭，左右兩邊都對。拖車的貼紙要看廂型貨櫃最清楚。</div>'
+    + secHtml('號碼／文字貼紙要寫什麼（最多 10 個字）') + `<input class="name-in" id="stkText" maxlength="10" value="${escapeHtml(draft.stickerText)}" placeholder="例如：88">`
+    + stickerHtml('cab', '🚛 車頭貼紙') + stickerHtml('trailer', '📦 拖車貼紙');
+  else if (S.gTab === 'test') h = save.testBak
+    ? `<div class="studio-note"><b>🧪 測試模式開著</b>：金幣花不完，所有零件、烤漆、貼紙點了直接裝上，不用按買。<br>關掉以後，金幣、車庫、公司和測試時買的卡車會回到開之前的樣子（測試時送貨賺的錢會加回去）。</div><button class="big-act red" data-test="off">關掉測試模式（恢復原狀）</button><button class="big-act gold" data-test="keep">關掉測試模式（保留現在的改裝）</button>`
+    : `<div class="studio-note"><b>🧪 測試模式</b>：金幣無限、全部零件都能直接裝，用來看改裝的樣子。關掉會恢復原狀。</div><button class="big-act gold" data-test="on">打開測試模式</button>
+      ${secHtml('直接調整金幣')}<div class="studio-color-row"><label>金幣 <input id="coinIn" type="number" min="0" max="99999999" step="1000" value="${save.coins}" style="width:130px"></label><button class="opt sel" data-test="set">設定</button></div>
+      <div class="opts"><button class="opt" data-test="+10000">＋1 萬</button><button class="opt" data-test="+100000">＋10 萬</button><button class="opt" data-test="+1000000">＋100 萬</button><button class="opt" data-test="zero">歸零</button></div>`;
   else if (S.gTab === 'pattern') h = secHtml('彩繪圖案') + cardsHtml('pattern') + secHtml('彩繪顏色（免費換）') + swatchHtml('patternColor');
   else if (PART_TABS[S.gTab] && S.gTab !== 'perf') h = (S.gTab === 'under' ? '<div class="studio-note">按左下「🔍 透視檢修」可以看到整個底盤，裝上去馬上變。</div>' : '') + PART_TABS[S.gTab].cats.map((c) => secHtml(CATALOG[c].title) + cardsHtml(c)).join('');
   else if (S.gTab === 'perf') h = `<div class="studio-note">這些零件會真的改變開車的感覺：引擎、渦輪、進氣影響動力，冷卻影響水溫；輪胎、煞車、懸吊在「C 底盤」「E 輪胎輪圈」。</div>` + PART_TABS.perf.cats.map((c) => secHtml(CATALOG[c].title) + cardsHtml(c)).join('') + '<div class="studio-note">公司的引擎調校、節能升級在「🏢 物流經營」分頁（全車隊都有效）。</div>';
@@ -1058,6 +1084,7 @@ function renderGarage() {
       <div class="company-ledger"><b>📊 營運報表</b><div><span>累計貨運營收</span><strong>${c.revenue.toLocaleString()}</strong></div><div><span>車隊營運成本</span><strong>${c.expenses.toLocaleString()}</strong></div><div><span>燃油／承運成本</span><strong>${(c.fuelCost||0).toLocaleString()}</strong></div><div><span>司機薪資累計</span><strong>${(c.wages||0).toLocaleString()}</strong></div><div><span>車輛保養累計</span><strong>${(c.maintenance||0).toLocaleString()}</strong></div><div><span>營運淨收益</span><strong>${net.toLocaleString()}</strong></div><div><span>遊戲總送貨趟次</span><strong>${save.deliveries}</strong></div></div><div class="company-ledger fleet-history"><b>🧾 車隊營運歷史</b>${c.fleetLog?.length?c.fleetLog.slice(0,10).map(v=>`<div><span>${new Date(v.time).toLocaleString('zh-TW',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}｜${escapeHtml(v.message)}</span></div>`).join(''):'<small>尚無車隊紀錄，派遣第一趟任務後會顯示。</small>'}</div>`;
   }
   $('#gBody').innerHTML = h;
+  const stkText = $('#stkText'); if (stkText) stkText.addEventListener('input', () => { draft.stickerText = save.truck.stickerText = stkText.value.slice(0, 10); persist(); clearTimeout(nameTimer); nameTimer = setTimeout(() => { if (inGarage()) { rebuildRig(draft); } }, 350); });
   const nameIn = $('#nameIn'); if (nameIn) nameIn.addEventListener('input', onNameInput);
   setupArtEditors();
   $('#gService').innerHTML = `
@@ -1129,6 +1156,7 @@ function sellFleetTruck(id) {
   const i = save.fleet.findIndex((v) => v.id === id); if (i < 0 || !save.fleet[i].bought) return;
   const v = save.fleet[i], price = Math.round(v.bought / 2);
   if (!confirm(`確定用 ${price.toLocaleString()} 金幣賣掉「${v.name}」？`)) return;
+  if (save.testBak) { toast('測試模式中不能賣車，先關掉測試模式', 1800); return; }
   save.fleet.splice(i, 1); money(price, '賣車', v.name); persist(); Snd.coin(); toast(`💰 賣掉「${v.name}」+${price.toLocaleString()}`, 2000); renderGarage();
 }
 // F：多台卡車收藏、切換與展示照
@@ -1252,13 +1280,43 @@ $('#gTabs').addEventListener('click', (e) => { const b = e.target.closest('.g-ta
 $('#gBody').addEventListener('click', (e) => {
   const sw = e.target.closest('.sw');
   if (sw) { draft[sw.dataset.key] = sw.dataset.col; save.truck[sw.dataset.key] = sw.dataset.col; persist(); Snd.click(); focusShowroomPart(focusForItem(sw.dataset.key)); rebuildRig(draft); renderGarage(); return; }
+  const sp = e.target.closest('[data-sp]');
+  if (sp) { // 特調色：顏色直接換，烤漆沒買過的先試看
+    const [, c1, c2, gr, p] = SPECIAL_COLORS[+sp.dataset.sp]; Object.assign(draft, { cabColor: c1, cabColor2: c2, cabGradient: gr }); Object.assign(save.truck, { cabColor: c1, cabColor2: c2, cabGradient: gr }); persist(); selectItem('paint', p); return;
+  }
+  const tb = e.target.closest('[data-test]'); if (tb) { testAction(tb.dataset.test); return; }
   const c = e.target.closest('.card'); if (c) selectItem(c.dataset.cat, c.dataset.id);
 });
 $('#gBody').addEventListener('change', (e) => {
   const el = e.target.closest('[data-studio]'); if (!el) return;
   const key = el.dataset.studio; draft[key] = el.value; save.truck[key] = el.value; persist();
-  focusShowroomPart(key.startsWith('trailer') ? 'trailer' : 'paint'); rebuildRig(draft); Snd.click();
+  focusShowroomPart(key.startsWith('trailer') ? 'trailer' : key.startsWith('cabSticker') ? 'side' : 'paint'); rebuildRig(draft); Snd.click(); if (key.includes('Sticker')) renderGarage();
 });
+$('#gBody').addEventListener('input', (e) => {
+  const el = e.target.closest('[data-stk]'); if (!el) return;
+  const k = el.dataset.stk; draft[k] = save.truck[k] = Number(el.value); clearTimeout(nameTimer); nameTimer = setTimeout(() => { persist(); if (inGarage()) { focusShowroomPart(k.startsWith('trailer') ? 'trailer' : 'side'); rebuildRig(draft); } }, 120);
+});
+$('#gBody').addEventListener('change', (e) => { if (e.target.closest('[data-stk], #stkText')) { persist(); if (e.target.id === 'stkText') renderGarage(); } }); // 放開滑桿、打完字：存檔（小圖也換成新的字）
+// v63：測試模式、調整金幣
+function testAction(a) {
+  Snd.click();
+  if (a === 'on') {
+    save.testBak = JSON.parse(JSON.stringify({ coins: save.coins, owned: save.owned, truck: save.truck, fleet: save.fleet.map((v) => v.id), garages: save.garages || [], company: save.company, loan: save.loan || 0 }));
+    save.coins = TEST_COINS; toast('🧪 測試模式打開了：什麼都可以裝', 2200);
+  } else if (a === 'off' || a === 'keep') {
+    const b = save.testBak; if (!b) return; save.testBak = null;
+    const now = save.truck; Object.assign(save, { coins: Math.max(0, Math.floor(b.coins)), owned: b.owned, loan: b.loan || 0, garages: b.garages || [], fleet: save.fleet.filter((v) => (b.fleet || []).includes(v.id)) });
+    if (b.company && typeof b.company === 'object') save.company = { ...save.company, ...b.company };
+    if (a === 'keep') for (const k of ITEM_KEYS) { const it = itemOf(k, now[k]); if (it && it.price > 0 && !save.owned.includes(ownKey(k, now[k]))) save.owned.push(ownKey(k, now[k])); }
+    else save.truck = { ...DEFAULT_TRUCK, ...b.truck };
+    S.pending = null; draft = { ...save.truck }; rebuildRig(save.truck); traffic.syncFleet(save.company.fleetUnits, save.company.name); toast(a === 'keep' ? '🧪 測試模式關掉了，改裝留著' : '🧪 測試模式關掉了，恢復原狀', 2200);
+  } else {
+    const v = a === 'zero' ? 0 : a === 'set' ? ($('#coinIn').value.trim() === '' ? NaN : Math.floor(Number($('#coinIn').value))) : save.coins + Number(a);
+    if (!Number.isFinite(v)) { toast('請輸入數字'); return; }
+    money(clamp(v, 0, 99999999) - save.coins, '測試', '調整金幣'); toast(`💰 金幣：${save.coins.toLocaleString()}`, 1500);
+  }
+  persist(); updateCoins(); renderGarage();
+}
 $('#gService').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const svc = b.dataset.svc;
@@ -1301,7 +1359,8 @@ function focusForItem(cat) {
   if (cat === 'bumper') return 'front';
   if (cat === 'stacks') return 'exhaust';
   if (cat === 'lightbar' || cat === 'visor' || cat === 'spoiler') return 'roof';
-  if (cat === 'trailerType' || cat === 'trailerPattern') return 'trailer';
+  if (cat === 'trailerType' || cat === 'trailerPattern' || cat === 'trailerSticker') return 'trailer';
+  if (cat === 'cabSticker') return 'side';
   if (cat === 'cabStyle') return 'front';
   if (cat === 'paint' || cat === 'pattern' || cat === 'cabColor' || cat === 'patternColor') return 'paint';
   if (cat === 'glow' || cat === 'skirts' || cat === 'tanks' || cat === 'chassis' || cat === 'tires' || cat === 'brakes' || cat === 'suspension') return 'side';
@@ -2126,7 +2185,7 @@ const ACH = [
   { id: 'fleet', ic: '🚛', n: '開公司', d: '買第一台營運卡車', rw: 300, ok: () => save.company.trucks >= 2 },
   { id: 'hire3', ic: '👷', n: '挖角高手', d: '雇用一位三星司機', rw: 300, ok: () => save.company.fleetUnits.some((u) => u.skill >= 3) },
   { id: 'wh', ic: '🏬', n: '物流中心', d: '蓋好倉庫', rw: 300, ok: () => (save.company.warehouse || 0) >= 1 },
-  { id: 'rich', ic: '💰', n: '小富翁', d: '金幣累積到 10000', rw: 500, ok: () => save.coins >= 10000 },
+  { id: 'rich', ic: '💰', n: '小富翁', d: '金幣累積到 10000', rw: 500, ok: () => !save.testBak && save.coins >= 10000 },
 ];
 let metaT = 0, fpsEma = 1 / 60, fpsShowT = 0, prBase = renderer.getPixelRatio(), pr = prBase, prT = 0;
 function updateMeta(dt) {

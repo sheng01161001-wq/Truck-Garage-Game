@@ -18,11 +18,11 @@ export function rimMaterial(cfg, base) {
   if (cfg.rims === 'color') return new THREE.MeshPhysicalMaterial({ color: base, metalness: 0.5, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
   return null;
 }
-// 烤漆畫布：左半＝側面（底色、彩繪、自訂貼圖），右半＝車頭車頂車尾（底色、彩繪，不放貼圖才不會重複）
+// 烤漆畫布（v63 分三格）：左側、右側（底色、彩繪、貼紙、自訂貼圖；右側車頭在右邊）、車頭車頂車尾（底色、彩繪）
 export function paintAtlas(ctx, w, h, { fill, pattern, artwork }) {
-  for (const side of [0, 1]) {
-    ctx.save(); ctx.beginPath(); ctx.rect(side * w / 2, 0, w / 2, h); ctx.clip(); ctx.translate(side * w / 2, 0);
-    fill(ctx, w / 2, h); pattern(ctx, w / 2, h); if (side === 0) artwork(ctx, w / 2, h);
+  for (const side of [0, 1, 2]) {
+    ctx.save(); ctx.beginPath(); ctx.rect(side * w / 3, 0, w / 3, h); ctx.clip(); ctx.translate(side * w / 3, 0);
+    fill(ctx, w / 3, h); pattern(ctx, w / 3, h); if (side < 2) artwork(ctx, w / 3, h, side === 1);
     ctx.restore();
   }
 }

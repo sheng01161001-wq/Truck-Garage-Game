@@ -9,18 +9,18 @@ export function setTruckDirt(d) { uDirt.value = Math.max(0, Math.min(1, d || 0))
 const INJ = 'truck-ao-dust';
 export function withAO(mat, dust = 1) {
   if (mat.userData.ao) return mat;
-  mat.userData.ao = true; mat.vertexColors = true;
+  mat.userData.ao = true; mat.vertexColors = true; const flip = mat.userData.flip; // v63 雙色變幻漆：斜看變第二色
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uDirt = uDirt;
+    sh.uniforms.uDirt = uDirt; if (flip) sh.uniforms.uFlip = { value: flip };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTP = position;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform float uDirt; varying vec3 vTP;
+uniform float uDirt; varying vec3 vTP;${flip ? '\nuniform vec3 uFlip;' : ''}
 float tHash(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719))) * 43758.5453); }
 float tNoise(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
  return mix(mix(mix(tHash(i),tHash(i+vec3(1,0,0)),f.x),mix(tHash(i+vec3(0,1,0)),tHash(i+vec3(1,1,0)),f.x),f.y),mix(mix(tHash(i+vec3(0,0,1)),tHash(i+vec3(1,0,1)),f.x),mix(tHash(i+vec3(0,1,1)),tHash(i+vec3(1,1,1)),f.x),f.y),f.z); }
 float gDust = 0.;`)
-      .replace('#include <color_fragment>', `{ float n = tNoise(vTP*2.3)*.55 + tNoise(vTP*11.)*.3 + tNoise(vTP*37.)*.15;
+      .replace('#include <color_fragment>', `${flip ? 'diffuseColor.rgb = mix(diffuseColor.rgb, uFlip, smoothstep(.3, .85, 1. - abs(dot(normalize(vNormal), normalize(vViewPosition)))));' : ''}{ float n = tNoise(vTP*2.3)*.55 + tNoise(vTP*11.)*.3 + tNoise(vTP*37.)*.15;
  float low = 1. - smoothstep(.25, 2.4, vTP.y);
  gDust = clamp(uDirt * ${dust.toFixed(2)} * (low*.9 + .22) * smoothstep(.2, .72, n + low*.3), 0., .85);
  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19,.165,.13), gDust); }`)
@@ -35,7 +35,7 @@ float gDust = 0.;`)
  #endif
 }`);
   };
-  mat.customProgramCacheKey = () => INJ + dust.toFixed(2);
+  mat.customProgramCacheKey = () => INJ + dust.toFixed(2) + (flip ? 'flip' : '');
   return mat;
 }
 
@@ -60,7 +60,7 @@ export function upgradePaint(m) {
   return withAO(m, 1);
 }
 
-// 平面投影 UV：左右側面用左半張（彩繪、貼圖、文字方向都對），車頭、車頂、車尾用右半張
+// 平面投影 UV（畫布分三格）：左側面、右側面、車頭車頂車尾，每一面的文字方向都對
 function planarUV(geo, box) {
   const g = geo.index ? geo.toNonIndexed() : geo, P = g.attributes.position, uv = new Float32Array(P.count * 2);
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
@@ -71,9 +71,9 @@ function planarUV(geo, box) {
     const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
     [a, b, c].forEach((v, k) => {
       let u, w;
-      if (ax >= az && ax >= ay) { u = 0.5 * (n.x > 0 ? (box.max.z - v.z) / sz : (v.z - box.min.z) / sz); w = (v.y - box.min.y) / sy; }
-      else if (az >= ay) { u = 0.5 + 0.5 * (n.z > 0 ? (v.x - box.min.x) / sx : (box.max.x - v.x) / sx); w = (v.y - box.min.y) / sy; }
-      else { u = 0.5 + 0.5 * (v.x - box.min.x) / sx; w = (v.z - box.min.z) / sz; }
+      if (ax >= az && ax >= ay) { u = (n.x > 0 ? (box.max.z - v.z) / sz : 1 + (v.z - box.min.z) / sz) / 3; w = (v.y - box.min.y) / sy; }
+      else if (az >= ay) { u = (2 + (n.z > 0 ? (v.x - box.min.x) / sx : (box.max.x - v.x) / sx)) / 3; w = (v.y - box.min.y) / sy; }
+      else { u = (2 + (v.x - box.min.x) / sx) / 3; w = (v.z - box.min.z) / sz; }
       uv[(i + k) * 2] = u; uv[(i + k) * 2 + 1] = w;
     });
   }
@@ -87,7 +87,7 @@ export function splitMesh(mesh, classify) {
   for (const [key, idx] of Object.entries(groups)) {
     const ng = new THREE.BufferGeometry();
     for (const [n, at] of Object.entries(g.attributes)) { const arr = new at.array.constructor(idx.length * at.itemSize); idx.forEach((s, d) => { for (let k = 0; k < at.itemSize; k++) arr[d * at.itemSize + k] = at.array[s * at.itemSize + k]; }); ng.setAttribute(n, new THREE.BufferAttribute(arr, at.itemSize, at.normalized)); }
-    const nm = new THREE.Mesh(ng, mesh.material); nm.userData.part = key; nm.position.copy(mesh.position); nm.quaternion.copy(mesh.quaternion); nm.scale.copy(mesh.scale);
+    const nm = new THREE.Mesh(ng, mesh.material); nm.userData.part = key; nm.name = mesh.name; nm.position.copy(mesh.position); nm.quaternion.copy(mesh.quaternion); nm.scale.copy(mesh.scale);
     mesh.parent.add(nm);
   }
   mesh.parent.remove(mesh);
@@ -125,6 +125,7 @@ export function prepareModel(key, scene) {
       o.geometry.setAttribute('uv', new THREE.BufferAttribute(arr, 2));
     });
   }
+  if (key === 'trailer') each((o) => { if (o.material.name === 'TP_SIDE' || /__TP_SIDE/.test(o.name)) splitMesh(o, (c) => (c.x > 0 ? 'L' : 'R')); }); // v63：左右側板分開，貼紙才能都朝車頭
   const done = new Map();
   each((o) => {
     o.castShadow = o.receiveShadow = true;

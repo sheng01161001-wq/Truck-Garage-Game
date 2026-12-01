@@ -6,6 +6,7 @@ import { canvasTex, makeCanvas, rng, shade, luminance, FONT, makeNoise } from '.
 import { MODELS } from './modelLoader.js';
 import { setTruckDirt, withAO } from './truckMaterials.js';
 import { paintAtlas } from './truckCustomization.js';
+import { drawSticker, paintOverlay } from './stickers.js';
 import { applyRealTruck, buildRealTrailer, realKey } from './truckParts.js';
 import { treadTex, rimTex, plateTex, woodTex, gravelTex, drawGrime, stripeTex } from './textures.js';
 
@@ -222,7 +223,7 @@ function makeFlakeRoughnessMap() {
   return FLAKE_ROUGHNESS;
 }
 
-function makePaintMat(paint, tex) {
+function makePaintMat(paint, tex, color2) {
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: tex });
   // 預設原廠烤漆也保留清漆層，讓車身高光更接近汽車烤漆
   m.metalness = 0.6; m.roughness = 0.3; m.clearcoat = 1; m.clearcoatRoughness = 0.06; m.envMapIntensity = 1.2;
@@ -254,6 +255,20 @@ function makePaintMat(paint, tex) {
       m.metalness = 0.78; m.roughness = 0.13; m.clearcoat = 1; m.clearcoatRoughness = 0.02;
       m.iridescence = 1; m.iridescenceIOR = 1.6; m.iridescenceThicknessRange = [100, 1200];
       m.roughnessMap = makeFlakeRoughnessMap(); break;
+    case 'flip': // v63 新烤漆
+      m.metalness = 0.72; m.roughness = 0.2; m.roughnessMap = makeFlakeRoughnessMap(); m.userData.flip = new THREE.Color(color2 || '#0b5cff'); break;
+    case 'flake':
+      m.metalness = 0.8; m.roughness = 0.24; m.roughnessMap = makeFlakeRoughnessMap(); break;
+    case 'mirror':
+      m.metalness = 1; m.roughness = 0.05; m.clearcoat = 0.4; break;
+    case 'carbon':
+      m.metalness = 0.35; m.roughness = 0.38; m.clearcoat = 1; m.clearcoatRoughness = 0.03; break;
+    case 'galaxy':
+      m.metalness = 0.4; m.roughness = 0.2; m.emissive = new THREE.Color(0xffffff); m.emissiveMap = tex; m.emissiveIntensity = 0.16; break;
+    case 'lava':
+      m.metalness = 0.1; m.roughness = 0.6; m.clearcoat = 0.25; m.emissive = new THREE.Color(0xffffff); m.emissiveMap = tex; m.emissiveIntensity = 0.55; break;
+    case 'frost':
+      m.metalness = 0.15; m.roughness = 0.42; m.clearcoat = 0.9; m.clearcoatRoughness = 0.12; break;
     case 'brushed':
       m.metalness = 0.9; m.roughness = 0.34; m.clearcoat = 0.55; m.clearcoatRoughness = 0.16;
       m.anisotropy = 0.7; break;
@@ -355,13 +370,14 @@ export function buildRig(cfg, dirt = 0) {
   const realTrailer = !!RS && !!MODELS.trailer;
   const G = false;
   const base = cham ? '#ffffff' : cfg.cabColor;
-  const cabS = surface(512, 512, (ctx, w, h, redraw) => { fillPaint(ctx, w, h, base, cfg.cabColor2, cfg.cabGradient); drawPattern(ctx, w, h, cfg.pattern, cfg.patternColor); drawArtwork(ctx,w,h,cfg,'cab',redraw); });
+  const cabS = surface(512, 512, (ctx, w, h, redraw) => { fillPaint(ctx, w, h, base, cfg.cabColor2, cfg.cabGradient); paintOverlay(ctx, w, h, cfg.paint, base, cfg.cabColor2); drawPattern(ctx, w, h, cfg.pattern, cfg.patternColor); drawSticker(ctx, w, h, cfg, 'cab'); drawArtwork(ctx,w,h,cfg,'cab',redraw); });
   const plainS = surface(64, 64, (ctx, w, h) => { fillPaint(ctx, w, h, base, cfg.cabColor2, cfg.cabGradient); });
-  let paint = makePaintMat(cfg.paint, cabS.tex); const paintPlain = makePaintMat(cfg.paint, plainS.tex);
+  let paint = makePaintMat(cfg.paint, cabS.tex, cfg.cabColor2); const paintPlain = makePaintMat(cfg.paint, plainS.tex, cfg.cabColor2);
   own.push(paint, paintPlain);
   if (RS) { // 寫實車頭的烤漆畫布（髒污改由材質即時計算，不畫在畫布上）
-    const atlas = surface(2048, 1024, (ctx, w, h, redraw) => paintAtlas(ctx, w, h, { fill: (c, a, b) => fillPaint(c, a, b, base, cfg.cabColor2, cfg.cabGradient), pattern: (c, a, b) => drawPattern(c, a, b, cfg.pattern, cfg.patternColor), artwork: (c, a, b) => drawArtwork(c, a, b, cfg, 'cab', redraw) }), false);
-    paint = makePaintMat(cfg.paint, atlas.tex); own.push(paint);
+    const pb = MODELS[RS].userData.paintBox, sideK = pb ? (pb.max.y - pb.min.y) / (pb.max.z - pb.min.z) : 1; // 側面畫布（正方形）和實際車身的寬高比
+    const atlas = surface(LOW_LIGHTS ? 2304 : 3072, LOW_LIGHTS ? 768 : 1024, (ctx, w, h, redraw) => paintAtlas(ctx, w, h, { fill: (c, a, b) => { fillPaint(c, a, b, base, cfg.cabColor2, cfg.cabGradient); paintOverlay(c, a, b, cfg.paint, base, cfg.cabColor2); }, pattern: (c, a, b) => drawPattern(c, a, b, cfg.pattern, cfg.patternColor), artwork: (c, a, b, flip) => { drawSticker(c, a, b, cfg, 'cab', flip, sideK); drawArtwork(c, a, b, cfg, 'cab', redraw); } }), false);
+    paint = makePaintMat(cfg.paint, atlas.tex, cfg.cabColor2); own.push(paint);
   }
 
   // 輪框材質
@@ -734,11 +750,11 @@ export function buildRig(cfg, dirt = 0) {
   const tWheel = (x, z) => { const g = wheel(trailer, x, z, { wide: true }); tSpins.push(spins.pop()); return g; };
   let load = null;
   if (realTrailer) {
-    const tp = (ctx, w, h, redraw, withName) => { fillPaint(ctx, w, h, cfg.trailerColor, cfg.trailerColor2, cfg.trailerGradient); drawPattern(ctx, w, h, cfg.trailerPattern, cfg.trailerPatColor); if (withName) { drawName(ctx, w, h, cfg.name, cfg.trailerColor); drawArtwork(ctx, w, h, cfg, 'trailer', redraw); } };
-    const sideS = surface(2048, 410, (ctx, w, h, redraw) => tp(ctx, w, h, redraw, true), false), flatS = surface(64, 64, (ctx, w, h) => { fillPaint(ctx, w, h, cfg.trailerColor, cfg.trailerColor2, 'off'); }, false);
-    sideS.tex.flipY = false; // GLB 的 UV 上下跟畫布相反
+    const tp = (ctx, w, h, redraw, withName, flip = false) => { fillPaint(ctx, w, h, cfg.trailerColor, cfg.trailerColor2, cfg.trailerGradient); drawPattern(ctx, w, h, cfg.trailerPattern, cfg.trailerPatColor); if (withName) { drawSticker(ctx, w, h, cfg, 'trailer', flip); drawName(ctx, w, h, cfg.name, cfg.trailerColor); drawArtwork(ctx, w, h, cfg, 'trailer', redraw); } };
+    const sideS = surface(2048, 410, (ctx, w, h, redraw) => tp(ctx, w, h, redraw, true), false), sideR = cfg.trailerSticker && cfg.trailerSticker !== 'none' ? surface(2048, 410, (ctx, w, h, redraw) => tp(ctx, w, h, redraw, true, true), false) : sideS, flatS = surface(64, 64, (ctx, w, h) => { fillPaint(ctx, w, h, cfg.trailerColor, cfg.trailerColor2, 'off'); }, false);
+    sideS.tex.flipY = sideR.tex.flipY = false; // GLB 的 UV 上下跟畫布相反
     const tm = (tex) => { const mm = withAO(new THREE.MeshPhysicalMaterial({ map: tex, metalness: 0.25, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35 }), 1); own.push(mm); return mm; };
-    load = buildRealTrailer({ cfg, m, base, type: tType, sideMat: tm(sideS.tex), plainMat: tm(flatS.tex), own, geos, trailer, T, tSpins });
+    load = buildRealTrailer({ cfg, m, base, type: tType, sideMat: tm(sideS.tex), sideMatR: tm(sideR.tex), plainMat: tm(flatS.tex), own, geos, trailer, T, tSpins });
     if (tType === 'flat') { // 平板車的名字在前擋板（朝後）
       const ns = surface(512, 256, (ctx, w, h) => tp(ctx, w, h, () => {}, true), false), g = new THREE.PlaneGeometry(2.3, 1.15); geos.push(g);
       const nm = new THREE.MeshStandardMaterial({ map: ns.tex, roughness: 0.5 }); own.push(nm); part(T, g, nm, 0, 2.2, 0.79, 0, Math.PI, 0);
@@ -776,7 +792,7 @@ export function buildRig(cfg, dirt = 0) {
   const tPaint = (ctx, w, h, withName) => {
     fillPaint(ctx, w, h, tBase, cfg.trailerColor2, cfg.trailerGradient);
     drawPattern(ctx, w, h, cfg.trailerPattern, cfg.trailerPatColor);
-    if (withName) drawName(ctx, w, h, cfg.name, tBase);
+    if (withName) { drawSticker(ctx, w, h, cfg, 'trailer'); drawName(ctx, w, h, cfg.name, tBase); }
   };
   const tMat = (s, extra = {}) => { const mm = new THREE.MeshStandardMaterial({ map: s.tex, roughness: 0.45, metalness: 0.15, ...extra }); own.push(mm); return mm; };
   if (tType === 'box') {

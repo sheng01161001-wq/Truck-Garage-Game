@@ -109,7 +109,7 @@ export function buildRealTrailer(t) {
     const [g, mn] = o.name.split('__');
     if (g === 'load_' + type) { load.add(cloneMesh(o, mats[mn])); continue; }
     if (!show[g]) continue;
-    (g === type ? T : trailer).add(cloneMesh(o, g === 'tail_l' ? m.indL : g === 'tail_r' ? m.indR : mats[mn]));
+    (g === type ? T : trailer).add(cloneMesh(o, g === 'tail_l' ? m.indL : g === 'tail_r' ? m.indR : mn === 'TP_SIDE' && o.userData.part === 'R' ? t.sideMatR : mats[mn]));
   }
   // 三軸輪子：用車頭模型的真實單胎（胎紋、胎側、輪框、螺絲、煞車盤）
   const rim = rimMaterial(cfg, t.base); if (rim) { withAO(rim, 1); t.own.push(rim); }
