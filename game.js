@@ -35,7 +35,7 @@ import { structHeights, deckBlocked } from './js/elevated.js';
 import { roadSpots } from './js/roadnet.js';
 import { groundAt, surfaceY, hwPen, hwAt, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v73';
+const VERSION = 'v74';
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -516,6 +516,8 @@ function updateDispatchFleet(dt) {
   if(changed||dispatchSaveT>=5){dispatchSaveT=0;persist();updateCoins();}
   if(dispatchUiT>=1.2){dispatchUiT=0;if(inGarage()&&S.gTab==='company'&&!$('#gBody').contains(document.activeElement))renderGarage();} // 正在選貨物／改車牌時不要重畫，不然選單會被關掉
 }
+// v74：自己送貨的運費倍數（嫌賺太少／太多改這個數字就好；經驗值不受影響）
+const PAY_RATE = 2;
 // v28：一張訂單（起點、終點、貨物、時限、運費）
 function makeJob(fromIdx = null, cargoIdx = null) {
   const r = Math.random;
@@ -529,10 +531,10 @@ function makeJob(fromIdx = null, cargoIdx = null) {
   const toPick = computeRoute({ x: S.x, z: S.z, y: S.y }, A).len;
   const urgent = !!c.fresh || r() < 0.25;
   const base = Math.round((80 + routeLen * 0.4 + c.t * 4) / 10) * 10;
-  const reward = Math.round(base * (contract ? contract.multiplier : 1) * (urgent ? 1.2 : 1) * (c.danger ? 1.6 : c.heavy ? 1.45 : 1));
+  const reward = Math.round(PAY_RATE * base * (contract ? contract.multiplier : 1) * (urgent ? 1.2 : 1) * (c.danger ? 1.6 : c.heavy ? 1.45 : 1));
   // 時限：照平均時速約 30 公里估，再多給一些時間（急件給得少）
   const deadline = Math.round(((toPick + routeLen) / 8.5 + 30) * (urgent ? 1.35 : 1.8));
-  return { from: a, to: b, cargoIdx: ci, cargo: c.n, tons: c.t, fragile: !!c.fragile, fresh: !!c.fresh, danger: !!c.danger, heavy: !!c.heavy, cat: c.cat, tr: c.tr, urgent, reward, baseReward: base, contractType: contract ? contract.type : urgent ? '急件' : c.cat, deadline, routeLen };
+  return { from: a, to: b, cargoIdx: ci, cargo: c.n, tons: c.t, fragile: !!c.fragile, fresh: !!c.fresh, danger: !!c.danger, heavy: !!c.heavy, cat: c.cat, tr: c.tr, urgent, reward, payRate: PAY_RATE, baseReward: base, contractType: contract ? contract.type : urgent ? '急件' : c.cat, deadline, routeLen };
 }
 function newMission(fromIdx = null, cargoIdx = null, job = null) {
   if (cargoIdx == null && !job && Number.isInteger(save.company.queuedCargo)) cargoIdx = save.company.queuedCargo;
@@ -675,7 +677,7 @@ function checkMission(dt) {
       const score = [['運送時間', early], ['車輛損壞', vehDmg <= 0.1], ['貨物損壞', m.cargoDmg <= 0.1], ['燃油消耗', fuelUsed < 0.25], ['駕駛安全', S.bumpsThisJob <= 2]];
       stars = clamp(stars, 1, 5);
       money(payout, '送貨', m.cargo); save.deliveries++;
-      const lv0 = levelOf(save.xp || 0).lv, gain = Math.round(60 + m.reward / 8 + stars * 25 + (m.danger || m.heavy ? 60 : 0));
+      const lv0 = levelOf(save.xp || 0).lv, gain = Math.round(60 + m.reward / (m.payRate || 1) / 8 + stars * 25 + (m.danger || m.heavy ? 60 : 0));
       save.xp = (save.xp || 0) + gain; const lv1 = levelOf(save.xp).lv;
       setTimeout(() => toast(lv1 > lv0 ? `🎖 升級了！職業等級 ${lv1}${Object.entries(CAT_LEVEL).filter(([, l]) => l === lv1).map(([c]) => `，解鎖「${c}」`).join('')}` : `🎖 經驗值 +${gain}`, 2600), 900);
       save.jobs = save.jobs || { done: 0, stars: 0 }; save.jobs.done++; save.jobs.stars += stars; addHistory('送貨', payout);
@@ -1158,7 +1160,7 @@ function renderGarage() {
     const engineLabel = c.engineLevel >= 3 ? '已達最高等級' : `升級至 Lv.${c.engineLevel + 1}｜💰 ${engineCosts[c.engineLevel]}`;
     const fuelLabel = c.fuelLevel >= 3 ? '已達最高等級' : `升級至 Lv.${c.fuelLevel + 1}｜💰 ${fuelCosts[c.fuelLevel]}`;
     const net = c.revenue - c.expenses;
-    h = `<div class="company-hero"><div class="company-kicker">LOGISTICS MANAGEMENT / 物流營運中心</div><label>公司名稱<input id="companyName" maxlength="20" value="${escapeHtml(c.name)}"></label><div class="company-stats"><div><small>車隊車輛</small><b>🚛 ${c.trucks} / 5</b></div><div><small>完成趟次</small><b>${c.contracts}</b></div><div><small>累計營收</small><b>💰 ${c.revenue.toLocaleString()}</b></div><div><small>營運淨收益</small><b class="${net >= 0 ? 'positive' : 'negative'}">${net.toLocaleString()}</b></div></div></div>
+    h = `<div class="company-hero"><div class="company-kicker">LOGISTICS MANAGEMENT / 物流營運中心</div><label>公司名稱<input id="companyName" maxlength="20" value="${escapeHtml(c.name)}"></label><div class="company-stats"><div><small>車隊車輛</small><b>🚛 ${c.trucks} / ${fleetCap()}</b></div><div><small>完成趟次</small><b>${c.contracts}</b></div><div><small>累計營收</small><b>💰 ${c.revenue.toLocaleString()}</b></div><div><small>營運淨收益</small><b class="${net >= 0 ? 'positive' : 'negative'}">${net.toLocaleString()}</b></div></div></div>
       <div class="company-section"><b>🚚 車隊擴編</b><small>每完成一趟親自承運的貨運，其他車輛會同步產生營收 120 金幣，並計入 45 金幣營運成本。</small><div class="company-upgrade"><span>新增一台營運卡車<br><small>目前 ${c.trucks} 台｜最多 ${fleetCap()} 台（升級倉庫可以多放）</small></span></div>${Object.entries(TRUCK_MODELS).map(([id, tm]) => `<div class="level-row"><span>${tm.name}<b>運費 ×${tm.mult}</b></span><button data-company-action="truck" data-model="${id}" ${c.trucks >= fleetCap() ? 'disabled' : ''}>${c.trucks >= fleetCap() ? '車隊已滿' : `購買｜💰 ${truckPrice(id)}`}</button></div>`).join('')}</div>${companyExtraHtml()}
       <div class="company-section"><b>⚙️ 動力升級</b><small>提升引擎輸出，載重起步與爬坡更有力。</small><div class="level-row"><span>引擎動力 <b>Lv.${c.engineLevel}/3</b></span><button data-company-action="engine" ${c.engineLevel >= 3 ? 'disabled' : ''}>${engineLabel}</button></div></div>
       <div class="company-section"><b>⛽ 節能升級</b><small>改善燃油效率，降低行駛時的油耗。</small><div class="level-row"><span>燃油效率 <b>Lv.${c.fuelLevel}/3</b></span><button data-company-action="fuel" ${c.fuelLevel >= 3 ? 'disabled' : ''}>${fuelLabel}</button></div></div>
@@ -2603,7 +2605,7 @@ function renderMenu() {
       <div><small>最近送貨收入</small><b>${earned.toLocaleString()}</b></div><div><small>成就</small><b>${(save.ach || []).length} / ${ACH.length}</b></div><div><small>收藏卡車</small><b>${save.fleet.length} 台</b></div></div>
       <div class="studio-note" style="margin-top:6px"><b>🏠 車庫據點</b>（每間 ${GARAGE_PRICE.toLocaleString()}）：按 🔄 回廠會回到最近的車庫；停在車庫的裝卸區可以半價加油、修車。</div>
       <div class="opts" style="margin-bottom:8px">${DEPOTS.map((d, i) => (save.garages || []).includes(i) ? `<button class="opt sel" disabled>✅ ${d.emoji} ${d.name}</button>` : `<button class="opt" data-act="garage-${i}">${d.emoji} ${d.name}</button>`).join('')}</div>
-      <div class="unlock"><b>等級解鎖：</b>${Object.entries(CAT_LEVEL).map(([c, l]) => `${L.lv >= l ? '✅' : '🔒'} 等級 ${l}「${c}」`).join('　')}<br>送貨經驗值：基本 60 ＋ 運費 ÷ 8 ＋ 每顆星 25（危險品、重型機械再加 60）</div>`;
+      <div class="unlock"><b>等級解鎖：</b>${Object.entries(CAT_LEVEL).map(([c, l]) => `${L.lv >= l ? '✅' : '🔒'} 等級 ${l}「${c}」`).join('　')}<br>送貨經驗值：基本 60 ＋ 運費 ÷ ${8 * PAY_RATE} ＋ 每顆星 25（危險品、重型機械再加 60）</div>`;
   } else if (menuTab === 'drive') {
     h += `<div class="set-row"><span>手機方向操控</span><div class="opts">${opt('wheel', 'btn', '左右按鈕')}${opt('wheel', 'slide', '左右滑桿')}</div></div>`;
     h += `<div class="set-row"><span>倒車輔助（推哪邊車尾就往哪邊，放開自動拉直）</span><div class="opts">${opt('revAssist', true, '開')}${opt('revAssist', false, '關（真實）')}</div></div>
@@ -2802,7 +2804,7 @@ function restoreRun() {
   const R = save.run; if (!R || S.restored) return false; S.restored = true;
   if (Math.abs(R.x) > 3000 || Math.abs(R.z) > 3000) return false;
   Object.assign(S, { x: R.x, z: R.z, heading: R.h, trailerHeading: R.h, v: 0, y: groundAt(R.x, R.z, R.y ?? null) }); // 在高架橋上存的檔，回來還是在橋上
-  if (R.mission) { S.mission = { ...R.mission }; S.coupled = !!R.coupled; S.parked = R.coupled ? null : R.parked || depotTrailerPose(R.mission.from); S.pendingPark = null; S.route = null; rebuildRig(save.truck); rig.setLoaded(S.coupled); }
+  if (R.mission) { S.mission = { ...R.mission }; if (!S.mission.payRate) { S.mission.payRate = PAY_RATE; S.mission.reward = Math.round((Number(S.mission.reward) || 0) * PAY_RATE); } /* v74 以前接的單補到新運費 */ S.coupled = !!R.coupled; S.parked = R.coupled ? null : R.parked || depotTrailerPose(R.mission.from); S.pendingPark = null; S.route = null; rebuildRig(save.truck); rig.setLoaded(S.coupled); }
   placeRig(); return true;
 }
 function startDriving(tutorial = false) {
