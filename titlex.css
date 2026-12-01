@@ -66,3 +66,4 @@ body:has(#garage:not(.hidden)) #tutBox { display: none !important; }
 .net-code { text-align: center; margin: 6px 0 10px; } .net-code small { display: block; color: #9fb0bd; } .net-code b { font-size: 44px; letter-spacing: 8px; color: #ffcf6b; font-family: Consolas, monospace; }
 .net-in { width: 130px; padding: 8px 10px; border-radius: 8px; border: 1px solid #566372; background: #0b0f14; color: #fff; font-size: 17px; text-transform: none; }
 #netCode { text-transform: uppercase; letter-spacing: 3px; width: 110px; }
+@media (orientation: portrait) { #netChip { position: fixed; right: 8px; top: 38%; margin: 0; } #netPanel { position: fixed; left: auto; right: 8px; top: calc(38% + 46px); } }
