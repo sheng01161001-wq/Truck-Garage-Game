@@ -35,7 +35,8 @@ import { structHeights, deckBlocked } from './js/elevated.js';
 import { roadSpots } from './js/roadnet.js';
 import { groundAt, surfaceY, hwPen, hwAt, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v74';
+const VERSION = 'v75';
+const GARAGE_QUIET = 0.3; // v75：不在開車（改裝廠、主選單、暫停）時引擎聲只剩 3 成
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const PHONE = window.matchMedia('(pointer: coarse)').matches; // 主要用手指操作（手機平板；觸控筆電不算）
@@ -2369,7 +2370,7 @@ function frame(dt) {
     const n = Math.max(1, Math.min(8, Math.ceil(dt * 120 - 0.01))); carCircles = null; for (let i = 0; i < n; i++) drive(dt / n);
     checkMission(dt); updateEngine(dt);
   }
-  else Snd.update({ rpm: 600, throttle: 0, speed: 0, surface: 'road', rain: false, running: S.mode !== 'title' || Snd.ctx, inside: false });
+  else Snd.update({ rpm: 600, throttle: 0, speed: 0, surface: 'road', rain: false, running: S.mode !== 'title' || Snd.ctx, inside: false, quiet: GARAGE_QUIET });
   if (S.stuckShow && (S.mode !== 'drive' || S.paused)) { S.stuckShow = false; S.stuckT = 0; unstickEl.classList.add('hidden'); }
   S.shake = Math.max(0, S.shake - dt * 2.5);
   placeRig();

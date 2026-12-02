@@ -122,7 +122,7 @@ export const Snd = {
   resume() { if (this.ctx) this.ctx.resume(); },
 
   // 每一幀更新：rpm、油門、速度、路面、雨、引擎有沒有發動、在車內
-  update({ rpm, throttle, speed, surface, rain, running, inside, retard = false, storm = false }) {
+  update({ rpm, throttle, speed, surface, rain, running, inside, retard = false, storm = false, quiet = 1 }) {
     // v72：聲音被系統暫停（切 App、接電話、沒開聲音）時不要一直下指令：時間停住、指令只會越堆越多，最後整個遊戲卡死
     if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
     const now = performance.now(), gap = now - (this.lastUp || 0); if (gap < 50) return; this.lastUp = now; // 一秒 20 次就夠了
@@ -141,13 +141,13 @@ export const Snd = {
     this.engLP.frequency.setTargetAtTime((inside ? 380 : 650) + load * (inside ? 500 : 1400) + rpm * 0.15, t, k);
     const useSample = this.samples && this.samples.length;
     const vol = running ? (0.075 + load * 0.08 + rpm / 2200 * 0.03) * (inside ? 1.1 : 1) : 0;
-    this.engGain.gain.setTargetAtTime(useSample ? 0 : vol, t, 0.12);
+    this.engGain.gain.setTargetAtTime(useSample ? 0 : vol * quiet, t, 0.12); // v75：改裝廠、主選單 quiet 小於 1，引擎聲小一點
     if (useSample) {
       // 錄音：找轉速最接近的兩段交叉淡入，播放速度＝目前轉速÷錄音轉速
       const L = this.samples; let i = 0; while (i < L.length - 1 && L[i + 1].rpm < rpm) i++;
       const a = L[i], b = L[Math.min(L.length - 1, i + 1)], w = b === a ? 0 : Math.min(1, Math.max(0, (rpm - a.rpm) / (b.rpm - a.rpm)));
       for (const s of L) { const g = s === a ? 1 - w : s === b ? w : 0; s.g.gain.setTargetAtTime(g, t, 0.08); s.src.playbackRate.setTargetAtTime(Math.min(2.5, Math.max(0.4, rpm / s.rpm)), t, 0.05); }
-      this.sampleBus.gain.setTargetAtTime(running ? (0.4 + load * 0.45) * (inside ? 0.9 : 1) : 0, t, 0.12);
+      this.sampleBus.gain.setTargetAtTime(running ? (0.4 + load * 0.45) * (inside ? 0.9 : 1) * quiet : 0, t, 0.12);
       this.sampleLP.frequency.setTargetAtTime(inside ? 1400 + load * 1200 : 18000, t, 0.1);
     }
     // 排氣煞車：放油門、轉速夠高才有
