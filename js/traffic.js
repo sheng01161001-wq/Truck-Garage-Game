@@ -4,7 +4,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { ROADS, DEPOTS, lightState, hasLight } from './world.js';
 import { bridgeAt, underBridge } from './elevated.js';
 import { rng, clamp } from './util.js';
-import { hwAt, hwProject, LEN as HW_LEN, TOLL_S, PTS as HW_PTS, CITY_SIZE, REST_FUEL, REST_REPAIR } from './highway.js';
+import { groundAt, hwAt, hwProject, LEN as HW_LEN, TOLL_S, PTS as HW_PTS, CITY_SIZE, REST_FUEL, REST_REPAIR } from './highway.js';
 
 const LANE = 3.5;
 const inCityXZ = (x, z) => Math.abs(x) <= CITY_SIZE && Math.abs(z) <= CITY_SIZE;
@@ -241,14 +241,14 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
   function respawnFar(c, me) {
     for (let k = 0; k < 30; k++) {
       let p;
-      if (c.hw) { const s = 120 + r() * (UT_S - 150), d = r() < 0.5 ? 1 : -1; p = hwAt(s, d * 3.5); if (far(p, me)) { Object.assign(c, { s, dir: d, ut: null, v: 0, stall: 0, o: d * LANES[1], hl: 1, rest: null, crashT: 0 }); return; } }
+      if (c.hw) { const s = 120 + r() * (UT_S - 150), d = r() < 0.5 ? 1 : -1; p = hwAt(s, d * 3.5); if (far(p, me)) { Object.assign(c, { s, dir: d, ut: null, v: 0, stall: 0, o: d * LANES[1], hl: 1, rest: null, crashT: 0 }); return true; } }
       else {
         const axis = r() < 0.5 ? 'z' : 'x', line = ROADS[Math.floor(r() * ROADS.length)], dir = r() < 0.5 ? 1 : -1, seg = Math.floor(r() * (ROADS.length - 1));
         const s = ROADS[seg] + 14 + r() * 132, lane = r() < 0.5 ? 0 : 1; p = lanePos(axis, line, dir, s, LANES[lane]);
-        if (far(p, me)) { Object.assign(c, { axis, line, dir, s, turn: null, passed: null, v: 0, stall: 0, lane, lo: LANES[lane], plan: null, crashT: 0 }); return; }
+        if (far(p, me)) { Object.assign(c, { axis, line, dir, s, turn: null, passed: null, v: 0, stall: 0, lane, lo: LANES[lane], plan: null, crashT: 0 }); return true; }
       }
     }
-    c.stall = 0;
+    c.stall = 0; return false;
   }
   function far(p, me) {
     if (Math.hypot(p.x - me.x, p.z - me.z) < 140) return false;
@@ -290,7 +290,7 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
   function leaderOf(c) {
     let best = null, bd = 32;
     for (const o of cars) {
-      if (o === c || !sameRoad(c, o) || Math.abs(o.lo - c.lo) > 1.8) continue;
+      if (o === c || o.fly || !sameRoad(c, o) || Math.abs(o.lo - c.lo) > 1.8) continue;
       const ds = (o.s - c.s) * c.dir;
       if (ds > 0 && ds < bd) { bd = ds; best = o; }
     }
@@ -299,7 +299,7 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
   function laneFree(c, lane, rigPts) {
     const off = LANES[lane];
     for (const o of cars) {
-      if (o === c || !sameRoad(c, o)) continue;
+      if (o === c || o.fly || !sameRoad(c, o)) continue;
       if (Math.abs(o.lo - off) > 2.2 && Math.abs(LANES[o.lane] - off) > 0.1) continue;
       const ds = (o.s - c.s) * c.dir;
       if (ds > -12 && ds < 22) return false;
@@ -344,6 +344,29 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
     }
   }
   let incT = 50 + r() * 40, incCar = null;
+  // v77：被卡車撞到的車會被撞飛（不再停在路上擋路），落地滑一下，幾秒後換到遠處重新上路
+  function launch(car, fromX, fromZ, tvx, tvz) {
+    if (!car || car.fly || !(cars.includes(car) || hwCars.includes(car))) return false;
+    const p = car.g.position, dx = p.x - fromX, dz = p.z - fromZ, d = Math.hypot(dx, dz) || 1, sp = Math.hypot(tvx, tvz);
+    const k = car.len > 9 ? 0.45 : car.len < 3 ? 1.3 : 1; // 公車、大車比較重；機車飛比較遠
+    car.fly = { vx: (tvx * 0.9 + (dx / d) * (3 + sp * 0.35)) * k, vz: (tvz * 0.9 + (dz / d) * (3 + sp * 0.35)) * k, vy: Math.min(11, 3 + sp * 0.4) * k,
+      wx: (r() - 0.5) * 7 * k, wz: (r() - 0.5) * 7 * k, wy: (r() - 0.5) * 5 * k, ground: p.y, t: 0, bounce: 0, down: false };
+    car.v = 0; car.crashT = 0; setHazard(car, false, 0);
+    return true;
+  }
+  function flyStep(c, dt, me) {
+    const F = c.fly, p = c.g.position, R = c.g.rotation; F.t += dt;
+    if (!F.down) {
+      F.vy -= 9.81 * dt; p.x += F.vx * dt; p.y += F.vy * dt; p.z += F.vz * dt; R.x += F.wx * dt; R.z += F.wz * dt; R.y += F.wy * dt;
+      const gy = groundAt(p.x, p.z, F.ground, 3); // 掉出橋外就落到下面的地上
+      if (p.y <= gy && F.vy < 0) {
+        p.y = gy;
+        if (F.bounce < 1 && F.vy < -4) { F.bounce++; F.vy *= -0.3; F.vx *= 0.5; F.vz *= 0.5; F.wx *= 0.4; F.wz *= 0.4; F.wy *= 0.4; }
+        else { F.down = true; R.x = 0; R.z = 0; }
+      }
+    } else { const f = Math.exp(-3 * dt); F.vx *= f; F.vz *= f; p.x += F.vx * dt; p.z += F.vz * dt; }
+    if (F.t > 6) { c.g.visible = false; if (respawnFar(c, me)) { c.fly = null; c.g.visible = true; R.set(0, R.y, 0); } } // 找不到地方就先藏著，下一格再找
+  }
   function crash(car, secs = 25) {
     if (!car || !(cars.includes(car) || hwCars.includes(car))) return;
     car.crashT = Math.max(car.crashT || 0, secs); car.v = 0;
@@ -358,7 +381,7 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
     incT -= dt; if (incT > 0) return;
     incT = 70 + r() * 60;
     const me = rigPts[0];
-    const cand = cars.filter((c) => !c.turn && !(c.crashT > 0) && (() => {
+    const cand = cars.filter((c) => !c.turn && !c.fly && !(c.crashT > 0) && (() => {
       const cr = nextCross(c), d = cr === null ? 99 : (cr - c.s) * c.dir, back = 160 - d; // 離上一個路口多遠
       const dm = Math.hypot(c.g.position.x - me.x, c.g.position.z - me.z);
       return d > 40 && back > 30 && dm > 110 && dm < 420;
@@ -377,7 +400,7 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
       if (f > 0 && f < 30 && l < 3.0) d = Math.min(d, f - c.len / 2 - 3.5);
     }
     for (const o of allCars()) {
-      if (o === c) continue;
+      if (o === c || o.fly) continue;
       const op = o.g.position, dx = op.x - pos.x, dz = op.z - pos.z, f = dx * fwd.x + dz * fwd.z, l = Math.abs(dx * fwd.z - dz * fwd.x);
       if (Math.abs(op.y - cy) < 2.5 && f > 0 && f < 30 && l < 1.8) d = Math.min(d, f - (c.len + o.len) / 2 - 2.5);
     }
@@ -395,6 +418,7 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
     const toHw = [], toCity = [];
     randomIncident(dt, rigPts);
     for (const c of cars) {
+      if (c.fly) { flyStep(c, dt, rigPts[0]); continue; }
       if (c.lo === undefined) { c.lane = c.lane ?? 1; c.lo = LANES[c.lane]; }
       c.laneCD = Math.max(0, (c.laneCD || 0) - dt);
       let pos, h;
@@ -477,16 +501,17 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
     };
     const hwLeader = (c) => {
       let best = null, bd = 36;
-      for (const o of hwCars) { if (o === c || o.dir !== c.dir || o.ut !== null || Math.abs((o.o ?? 0) - c.o) > 1.8) continue; const ds = (o.s - c.s) * c.dir; if (ds > 0 && ds < bd) { bd = ds; best = o; } }
+      for (const o of hwCars) { if (o === c || o.fly || o.dir !== c.dir || o.ut !== null || Math.abs((o.o ?? 0) - c.o) > 1.8) continue; const ds = (o.s - c.s) * c.dir; if (ds > 0 && ds < bd) { bd = ds; best = o; } }
       return best;
     };
     const hwFree = (c, lane) => {
       const off = c.dir * LANES[lane];
-      for (const o of hwCars) { if (o === c || o.dir !== c.dir || o.ut !== null) continue; if (Math.abs((o.o ?? 0) - off) > 2.2) continue; const ds = (o.s - c.s) * c.dir; if (ds > -15 && ds < 25) return false; }
+      for (const o of hwCars) { if (o === c || o.fly || o.dir !== c.dir || o.ut !== null) continue; if (Math.abs((o.o ?? 0) - off) > 2.2) continue; const ds = (o.s - c.s) * c.dir; if (ds > -15 && ds < 25) return false; }
       for (const p of rigPts) { if (inCityXZ(p.x, p.z)) continue; const q = hwProject(p.x, p.z); if (Math.abs(q.o - off) < 3 && (q.s - c.s) * c.dir > -18 && (q.s - c.s) * c.dir < 28) return false; }
       return true;
     };
     for (const c of hwCars) {
+      if (c.fly) { flyStep(c, dt, rigPts[0]); continue; }
       const P = place(c);
       const pos = { x: P.x, z: P.z }, fwd = { x: Math.sin(P.h), z: Math.cos(P.h) };
       let free = obstacleAhead(c, pos, fwd, rigPts);
@@ -538,7 +563,7 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
     // 國道上的車太少：把離卡車很遠的市區車搬到國道上（國道不要空空的）
     if (hwCars.length + toHw.length < hwCount && !toCity.length) {
       const me = rigPts[0];
-      const c = cars.find((k) => !toHw.includes(k) && !k.turn && Math.hypot(k.g.position.x - me.x, k.g.position.z - me.z) > 160);
+      const c = cars.find((k) => !toHw.includes(k) && !k.turn && !k.fly && Math.hypot(k.g.position.x - me.x, k.g.position.z - me.z) > 160);
       if (c) {
         const ns = 200 + r() * (UT_S - 260), nd = r() < 0.5 ? 1 : -1, Q = hwAt(ns, nd * 3.5);
         if (Math.hypot(Q.x - me.x, Q.z - me.z) > 160 && !allCars().some((o) => Math.hypot(o.g.position.x - Q.x, o.g.position.z - Q.z) < 20)) {
@@ -666,7 +691,7 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
       const next=q.next, atSignal=next&&hasLight(Math.round(next.x),Math.round(next.z));
       let blocked=false;
       const vx=Math.sin(q.hd),vz=Math.cos(q.hd);
-      for(const other of allCars()) {const dx=other.g.position.x-q.x,dz=other.g.position.z-q.z,forward=dx*vx+dz*vz,lateral=Math.abs(dx*vz-dz*vx);if(Math.abs(other.g.position.y-item.g.position.y)<2.5&&forward>0&&forward<13&&lateral<3.1){blocked=true;break;}}
+      for(const other of allCars()) {if(other.fly)continue;const dx=other.g.position.x-q.x,dz=other.g.position.z-q.z,forward=dx*vx+dz*vz,lateral=Math.abs(dx*vz-dz*vx);if(Math.abs(other.g.position.y-item.g.position.y)<2.5&&forward>0&&forward<13&&lateral<3.1){blocked=true;break;}}
       if(!blocked){for(const [otherId,other] of managedFleet){if(otherId===u.id||!other.g.visible)continue;const dx=other.g.position.x-q.x,dz=other.g.position.z-q.z,forward=dx*vx+dz*vz,lateral=Math.abs(dx*vz-dz*vx);if(forward>0&&forward<15&&lateral<3.2){blocked=true;break;}}}
       if((blocked||(atSignal&&q.segmentT>0.82&&(()=>{const axis=Math.abs(next.x-item.route[q.segment].x)>Math.abs(next.z-item.route[q.segment].z)?'x':'z';return lightState(time,axis)==='r';})()))){u.progress=Math.max(0,u.progress-dt/Math.max(1,u.duration));q=routeAt(item.route,u.progress);}
       q={...q}; if(Math.abs(Math.sin(q.hd))<0.1){const line=nearestRoad(q.x);if(Math.abs(q.x-line)<4&&inCityXZ(q.x,q.z))q.y=bridgeAt('z',line,q.z).y;}
@@ -681,6 +706,7 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
   function circles() {
     const out = [];
     for (const c of allCars()) {
+      if (c.fly) continue; // 飛走的車不擋卡車
       // v35：長的車（公車、聯結車）多放幾個圓，中間才不會撞穿
       const p = c.g.position, h = c.g.rotation.y, fx = Math.sin(h), fz = Math.cos(h), o = Math.max(0.3, c.len / 2 - 1.0), n = Math.max(2, Math.ceil(c.len / 3.5)), r = c.len > 9 ? 1.3 : c.len < 3 ? 0.6 : 1.1;
       for (let k = 0; k < n; k++) { const t = -o + (2 * o * k) / (n - 1); out.push({ x: p.x + fx * t, z: p.z + fz * t, y: p.y, r, car: c }); }
@@ -692,5 +718,5 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
   function setVisible(v) { allCars().forEach((c) => (c.g.visible = v)); for(const item of managedFleet.values()) item.g.visible=v && item.unit && (item.unit.status==='outbound'||item.unit.status==='returning'); }
   // 小地圖用：拋錨／事故車的位置
   function incidents() { return allCars().filter((c) => c.crashT > 0).map((c) => c.g.position); }
-  return { update, circles, positions, setVisible, syncFleet, updateFleet, fleetPositions, fleetObject, crash, incidents };
+  return { update, circles, positions, setVisible, syncFleet, updateFleet, fleetPositions, fleetObject, crash, launch, incidents };
 }

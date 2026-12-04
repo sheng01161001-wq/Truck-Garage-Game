@@ -36,7 +36,7 @@ import { roadSpots } from './js/roadnet.js';
 import { CITY_SIZE, LEN as HW_LEN } from './js/highway.js';
 import { groundAt, surfaceY, hwPen, hwAt, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v76';
+const VERSION = 'v77';
 const GARAGE_QUIET = 0.3; // v75：不在開車（改裝廠、主選單、暫停）時引擎聲只剩 3 成
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -1596,17 +1596,18 @@ function collide(px, pz, ph, pth, dt) {
     list = contacts(S.x, S.z, S.heading, S.trailerHeading);
   }
   if (list.length && penSum(list) > Math.max(0.05, p0 + 0.02)) { S.x = px; S.z = pz; S.heading = ph; S.trailerHeading = pth; worst = Math.max(worst, 0.6); } // 推不開（兩邊夾住）：退回上一步
-  const impact = Math.abs(S.v) * worst;
+  const impact = Math.abs(S.v) * worst; let flung = false;
   if (impact > 1.5 && !(S.hitT > 0)) {
     const dmg = Math.min(impact, 24) * 0.007 * (wcar ? 0.6 : 1);
     save.damage = clamp(save.damage + dmg * perf(save.truck).dmg, 0, 1); S.bumpsThisJob++;
     Snd.thud(clamp(impact / 12, 0.3, 1)); S.shake = Math.min(1.2, impact / 10);
     toast(wcar ? `撞到車了！車損 +${Math.round(dmg * 100)}%` : `碰撞！車損 +${Math.round(dmg * 100)}%`, 1300);
-    if (wcar && impact > 4) traffic.crash(wcar, 25); // 被撞的車停在路邊閃故障燈
+    if (wcar && impact > 2 && traffic.launch(wcar, S.x, S.z, Math.sin(S.heading) * S.v, Math.cos(S.heading) * S.v)) flung = true; // v77：撞到車把它撞飛（不會停在路上擋路）
     if (S.mission && S.mission.stage === 'deliver') S.mission.cargoDmg = Math.min(1, S.mission.cargoDmg + Math.min(impact, 24) * 0.012 * (S.mission.fragile || S.mission.danger ? 2.2 : 1)); // 貨物也會撞壞
   }
   if (impact > 1.5) S.hitT = 0.5;
-  if (worst > 0.75) S.v = Math.abs(S.v) > 1.5 ? -S.v * 0.15 : S.v * 0.5; else S.v *= Math.exp(-dt * (0.6 + 22 * worst * worst));
+  if (flung) S.v *= 0.8; // 撞飛別人：自己只慢一點，不會整台彈回來
+  else if (worst > 0.75) S.v = Math.abs(S.v) > 1.5 ? -S.v * 0.15 : S.v * 0.5; else S.v *= Math.exp(-dt * (0.6 + 22 * worst * worst));
 }
 // 真的卡住、翻車：移回最近的路上（方向、拖車都擺正）
 function rescue() {
