@@ -1,7 +1,7 @@
 // 導航用的路網：地面格子道路＋高架橋／匝道／環道（v22）
 // 高架橋下的路口：地面的路可以轉彎，但高架上的車不能直接轉下去（要走匝道）。
 // 高架橋頭：從地面直直開過去會自動上橋，橋頭往橋下那段地面路不通（v62 斜坡底下封起來）。
-import { ROADS } from './world.js';
+import { LINES as STREETS, crossings } from './streets.js';
 import { STRUCTS, structHeights } from './elevated.js';
 import { CITY_SIZE } from './highway.js';
 
@@ -23,12 +23,13 @@ function build() {
 
   // 1. 結構的端點：落在地面道路上（貼到最近的路線），或接在別的結構上
   const LINES = [];
-  for (const r of ROADS) { LINES.push({ axis: 'x', line: r }); LINES.push({ axis: 'z', line: r }); } // axis x＝東西向（z 固定）
+  for (const L of STREETS) LINES.push({ axis: L.axis, line: L.at, spans: L.spans }); // axis x＝東西向（z 固定）；v79：各縣市自己的街道
+  const covers = (L, s, pad = 0) => L.spans.some(([a, b]) => s >= a - pad && s <= b + pad);
   const snapGround = (p) => {
     let best = null;
     for (const L of LINES) {
       const d = L.axis === 'x' ? Math.abs(p.z - L.line) : Math.abs(p.x - L.line);
-      if (d < 9.5 && (!best || d < best.d)) best = { ...L, d, s: L.axis === 'x' ? p.x : p.z };
+      if (d < 9.5 && covers(L, L.axis === 'x' ? p.x : p.z, 9.5) && (!best || d < best.d)) best = { ...L, d, s: L.axis === 'x' ? p.x : p.z };
     }
     return best;
   };
@@ -51,8 +52,8 @@ function build() {
   // 2. 地面道路：每條路線上的點＝路口＋市區邊界＋結構落地點
   for (const L of LINES) {
     const pos = new Map();
-    for (const r of ROADS) pos.set(r, { s: r, ban: 0 });
-    for (const s of [-CITY_SIZE, CITY_SIZE]) pos.set(s, { s, ban: 0 });
+    for (const r of crossings(L.axis, L.line)) pos.set(r, { s: r, ban: 0 });
+    for (const [a, b] of L.spans) for (const s of [Math.max(a, -CITY_SIZE), Math.min(b, CITY_SIZE)]) if (!pos.has(s)) pos.set(s, { s, ban: 0 });
     for (const e of ends) {
       if (!e.ground || e.ground.axis !== L.axis || e.ground.line !== L.line) continue;
       const s = Math.round(e.ground.s);
@@ -68,6 +69,7 @@ function build() {
       const a = node(gkey(pa.x, pa.z), pa.x, pa.z), b = node(gkey(pb.x, pb.z), pb.x, pb.z);
       const noAB = A.ban > 0, noBA = B.ban < 0;
       if (noAB || noBA) continue; // v62：斜坡底下封起來了，地面不通
+      if (!covers(L, (A.s + B.s) / 2)) continue; // v79：這一段沒有路
       addEdge(a, b, [pa, pb], 'g');
     }
   }

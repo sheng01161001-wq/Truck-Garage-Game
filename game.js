@@ -37,7 +37,7 @@ import { CITY_SIZE, LEN as HW_LEN } from './js/highway.js';
 import { COUNTIES, COUNTY, COUNTY_IDS, IS_TAICHUNG, BORDER_S } from './js/regions.js';
 import { groundAt, surfaceY, hwPen, hwAt, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v78';
+const VERSION = 'v79';
 const GARAGE_QUIET = 0.3; // v75：不在開車（改裝廠、主選單、暫停）時引擎聲只剩 3 成
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;

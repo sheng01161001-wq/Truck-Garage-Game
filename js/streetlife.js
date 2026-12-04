@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng } from './util.js';
+import { crossings } from './streets.js';
 
 const uRain = { value: 0 };
 let people = [], body = null, far2 = 0, clutter = [];
@@ -93,7 +94,7 @@ export function buildStreetLife(root, ctx) {
   for (const l of lanes) {
     const face = l.ax === 'z' ? (l.side > 0 ? -Math.PI / 2 : Math.PI / 2) : (l.side > 0 ? Math.PI : 0);
     for (let t = l.a + 4; t < l.b - 4; t += 2.6 + R() * 5) {
-      const put = (k, tt, o, ry, color, near = 0) => { const [x, z] = pos(l, tt, o); if (!hit(x, z, 0.25) && (near === 0 || hit(x, z, near))) lists[k].push({ x, z, ry, y: o < W2 + 3 ? 0.16 : 0.02, color }); };
+      const put = (k, tt, o, ry, color, near = 0) => { if (crossings(l.ax, l.line).some((c) => Math.abs(tt - c) < W2 + 2)) return; /* v79：路口（縣市自己的街道）不放東西 */ const [x, z] = pos(l, tt, o); if (!hit(x, z, 0.25) && (near === 0 || hit(x, z, near))) lists[k].push({ x, z, ry, y: o < W2 + 3 ? 0.16 : 0.02, color }); };
       const q = R();
       if (q < 0.3) { const m = 2 + Math.floor(R() * 4); for (let k = 0; k < m && t + k * 0.78 < l.b - 3; k++) put('scooter', t + k * 0.78, W2 + 4.0, face + (R() - 0.5) * 0.14 + (R() < 0.06 ? Math.PI : 0), [0xffffff, 0x2a2d31, 0xb3202a, 0x2d4f8a, 0xd8d3c6, 0x3f6d58, 0xd08a2e][Math.floor(R() * 7)], 6); t += m * 0.78; }
       else if (q < 0.62) put('plant', t, W2 + 3.35, R() * 6);

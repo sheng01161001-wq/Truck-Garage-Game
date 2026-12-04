@@ -16,6 +16,7 @@ import { buildTrees } from './trees.js';
 import { terrainMat as groundTex, roadWear, roadDecals } from './terrain.js';
 import { buildGrass } from './grass.js';
 import { COUNTY, IS_TAICHUNG } from './regions.js';
+import { buildStreets, nearRoad, nearCross, pieces, LINES, allNodes, lineOf, boxNearRoad } from './streets.js';
 
 export const ROADS = [-400, -240, -80, 80, 240, 400];
 export const ROAD_W = 14;
@@ -63,6 +64,15 @@ if (!IS_TAICHUNG) {
 }
 const N = makeNoise(42);
 export const heightAt = naturalHeight;
+// v79：每個縣市自己的街道（台中維持原樣）。送貨點、加油站、改裝廠、高架橋、港區工業區農業區不開路
+if (!IS_TAICHUNG) {
+  const zones = [1, 2, 3].map((i) => DISTRICTS[i]);
+  buildStreets(COUNTY.id, COUNTY.id === 'kaohsiung' ? 'avenue' : COUNTY.style, (x, z) =>
+    DEPOTS.some((d) => d.bx !== undefined && (Math.hypot(x - d.bx, z - d.bz) < 48 || Math.hypot(x - d.x, z - d.z) < 24)) ||
+    Math.hypot(x - SPAWN.x, z - SPAWN.z) < 26 || Math.hypot(x - GARAGE_BLD.x, z - GARAGE_BLD.z) < 40 || Math.hypot(x - GAS.x, z - GAS.z) < 32 ||
+    (x > 130 && x < 350 && z > 80 && z < 400) || (x > 330 && z > -240 && z < 80) ||
+    zones.some((q) => Math.abs(x - q.x) < q.rx * 0.9 && Math.abs(z - q.z) < q.rz * 0.9) || naturalHeight(x, z) > 0.8);
+}
 const cGrass = new THREE.Color(0x56703a), cForest = new THREE.Color(0x2f4a2a), cRock = new THREE.Color(0x6f6a62), cSnow = new THREE.Color(0xeef2f5);
 function terrainColor(x, z, h, out) {
   const n = N.n2(x / 30, z / 30);
@@ -74,7 +84,7 @@ function terrainColor(x, z, h, out) {
 }
 export function onRoad(x, z) {
   if (Math.abs(x) > 460 || Math.abs(z) > 460) return false;
-  return ROADS.some((r) => Math.abs(x - r) < ROAD_W / 2 + 0.5 || Math.abs(z - r) < ROAD_W / 2 + 0.5);
+  return nearRoad(x, z, ROAD_W / 2 + 0.5);
 }
 const GRAVEL_ZONES = [];
 const YARDS = []; // v47：倉庫、碼頭的水泥場地（當成鋪面，不會像草地一樣慢）
@@ -339,17 +349,13 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     if (axis === 'z') mm.position.set(line, 0.02, (a + b) / 2);
     else { mm.rotation.y = Math.PI / 2; mm.position.set((a + b) / 2, 0.02, line); }
   };
-  const stops = [-460, ...ROADS, 460];
-  for (const line of ROADS) for (let i = 0; i < stops.length - 1; i++) {
-    const a = stops[i] + (ROADS.includes(stops[i]) ? ROAD_W / 2 : 0), b = stops[i + 1] - (ROADS.includes(stops[i + 1]) ? ROAD_W / 2 : 0);
-    addSeg('z', line, a, b); addSeg('x', line, a, b);
-  }
+  for (const L of LINES) for (const [a0, b0, ca, cb] of pieces(L)) addSeg(L.axis, L.at, a0 + (ca ? ROAD_W / 2 : 0), b0 - (cb ? ROAD_W / 2 : 0)); // v79：各縣市自己的街道也一起畫
   // v23：每個方向兩條車道，中間畫白色虛線
   {
     const spots = [];
-    for (const line of ROADS) for (const side of [-1, 1]) for (let a = -455; a <= 455; a += 9) {
-      if (ROADS.some((r) => Math.abs(a - r) < ROAD_W / 2 + 4)) continue;
-      spots.push([line + side * 3.5, a, 'z'], [a, line + side * 3.5, 'x']);
+    for (const L of LINES) for (const side of [-1, 1]) for (const [a0, b0] of L.spans) for (let a = Math.ceil((a0 + 455) / 9) * 9 - 455; a <= Math.min(455, b0); a += 9) {
+      if (nearCross(L.axis, L.at, a, ROAD_W / 2 + 4)) continue;
+      spots.push(L.axis === 'z' ? [L.at + side * 3.5, a, 'z'] : [a, L.at + side * 3.5, 'x']);
     }
     const dg = new THREE.BoxGeometry(0.15, 0.02, 3);
     const dm = new THREE.InstancedMesh(dg, stdMat({ color: 0xf0f0ec, roughness: 0.7 }), spots.length);
@@ -358,7 +364,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     dm.receiveShadow = true; root.add(dm);
   }
   const ig = new THREE.PlaneGeometry(ROAD_W, ROAD_W); ig.rotateX(-Math.PI / 2);
-  for (const x of ROADS) for (const z of ROADS) mesh(ig, roadMat.plain, x, 0.025, z, root, { cast: false });
+  for (const n of allNodes()) mesh(ig, roadMat.plain, n.x, 0.025, n.z, root, { cast: false });
   // 斑馬線、停止線（市區路口）
   const zebra = canvasTex(256, 64, (ctx, w, h) => { ctx.clearRect(0, 0, w, h); ctx.fillStyle = 'rgba(235,235,235,.85)'; for (let x = 6; x < w; x += 24) ctx.fillRect(x, 0, 12, h); });
   const zebraMat = new THREE.MeshStandardMaterial({ map: zebra, transparent: true, roughness: 0.7, depthWrite: false });
@@ -382,13 +388,13 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
   const sideMat = stdMat({ map: concreteTex(), roughness: 0.9 }); sideMat.map.repeat.set(1, 8);
   pbrDetail(sideMat, 'public/assets/roads/PavingStones136', 1.5, 12, 0.9, true);   // v47：人行道磚（ambientCG PavingStones136，含凹凸、粗糙度）
   wetMats.push({ mat: sideMat, dry: 0.9, wet: 0.35, dryColor: new THREE.Color(1, 1, 1), wetColor: new THREE.Color(0.7, 0.7, 0.72) });
-  for (const line of [-80, 80]) for (let i = 0; i < stops.length - 1; i++) {
-    const a = stops[i] + (ROADS.includes(stops[i]) ? ROAD_W / 2 + 3 : 0), b = stops[i + 1] - (ROADS.includes(stops[i + 1]) ? ROAD_W / 2 + 3 : 0);
+  for (const line of [-80, 80]) for (const ax of ['z', 'x']) for (const [a0, b0, ca, cb] of pieces(lineOf(ax, line))) {
+    const a = a0 + (ca ? ROAD_W / 2 + 3 : 0), b = b0 - (cb ? ROAD_W / 2 + 3 : 0);
     if (a < -240 || b > 240) continue;
     const len = b - a, sg = new THREE.BoxGeometry(3, 0.16, len);
     for (const s of [1, -1]) {
-      mesh(sg, sideMat, line + s * (ROAD_W / 2 + 1.5), 0.08, (a + b) / 2, root, { cast: false });
-      const m2 = mesh(sg, sideMat, (a + b) / 2, 0.08, line + s * (ROAD_W / 2 + 1.5), root, { cast: false }); m2.rotation.y = Math.PI / 2;
+      if (ax === 'z') mesh(sg, sideMat, line + s * (ROAD_W / 2 + 1.5), 0.08, (a + b) / 2, root, { cast: false });
+      else { const m2 = mesh(sg, sideMat, (a + b) / 2, 0.08, line + s * (ROAD_W / 2 + 1.5), root, { cast: false }); m2.rotation.y = Math.PI / 2; }
     }
   }
 
@@ -398,7 +404,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
   const keepAway = [...DEPOTS.flatMap((d) => [[d.x, d.z, 34], [d.bx, d.bz, 40]]), [SPAWN.x, SPAWN.z, 30], [GARAGE_BLD.x, GARAGE_BLD.z, 30], [GAS.x, GAS.z, 34]];
   const free = (x, z, sx, sz, margin = 4) => {
     if (Math.abs(x) + sx / 2 > 452 || Math.abs(z) + sz / 2 > 452) return false;
-    if (ROADS.some((r) => Math.abs(x - r) < sx / 2 + ROAD_W / 2 + 5 || Math.abs(z - r) < sz / 2 + ROAD_W / 2 + 5)) return false;
+    if (boxNearRoad(x, z, sx / 2, sz / 2, ROAD_W / 2 + 5)) return false;
     if (keepAway.some(([kx, kz, d]) => Math.hypot(x - kx, z - kz) < d + Math.max(sx, sz) / 2)) return false;
     if (nearStruct(x, z, Math.hypot(sx, sz) / 2 + 3)) return false; // 高架橋、匝道底下不蓋房子
     return !boxes.some((b) => x + sx / 2 + margin > b.minx && x - sx / 2 - margin < b.maxx && z + sz / 2 + margin > b.minz && z - sz / 2 - margin < b.maxz);
@@ -708,10 +714,14 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
       if (!free(cx, cz, sx, sz, margin)) return 0;
       place(root, name, x, 0, z, ry, { sc }); addBox(cx, cz, sx - 0.8, sz - 0.8); placed++; return w;
     };
-    const maxN = Math.round((low ? 105 : quality === 'low' ? 130 : 185) * (METRO ? 1.15 : RURAL ? 0.6 : TOWN ? 0.85 : 1));
+    const maxN = Math.round((low ? 105 : quality === 'low' ? 130 : 185) * (METRO ? 1.15 : RURAL ? 0.6 : TOWN ? 0.85 : 1))
+      + Math.min(low ? 30 : 80, Math.round(LINES.reduce((t, L) => t + (L.base ? 0 : L.spans.reduce((u, [p, q]) => u + q - p, 0)), 0) / 45)); // v79：街道多的縣市房子也多一點
     const INNER = METRO ? 260 : 170; // 市中心範圍
-    for (const line of [-80, 80, -240, 240, -400, 400]) for (const ax of ['z', 'x']) for (const side of [1, -1]) {
-      for (let a = -440; a < 440 && placed < maxN;) {
+    const fronts = [];
+    for (const line of [-80, 80, -240, 240, -400, 400]) for (const ax of ['z', 'x']) for (const side of [1, -1]) fronts.push([line, ax, side, -440, 440]);
+    for (const L of LINES) if (!L.base) for (const [a0, b0] of L.spans) for (const side of [1, -1]) fronts.push([L.at, L.axis, side, Math.max(-440, a0), Math.min(440, b0)]); // v79：縣市自己的街道兩旁也蓋房子
+    for (const [line, ax, side, f0, f1] of fronts) {
+      for (let a = f0; a < f1 && placed < maxN;) {
         const inner = Math.abs(line) < INNER && Math.abs(a) < INNER + 5;
         if (R() < (inner ? 0.12 : 0.4)) { a += 14; continue; }
         const name = pick(inner ? inT : outT), sc = SC[name] || 1, w = sizeOf(name).x * sc, off = ROAD_W / 2 + 5.3 + ENV[name].box.max.z * sc, c = line + side * off;
@@ -758,7 +768,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
       if (nearHighway(x, z)) continue;
       if (nearStruct(x, z, 2.5)) continue; // 樹不要長在高架和匝道上
       if (Math.max(Math.abs(x), Math.abs(z)) < 465) {
-        if (ROADS.some((r) => Math.abs(x - r) < 12 || Math.abs(z - r) < 12)) continue;
+        if (nearRoad(x, z, 12)) continue;
         if (keepAway.some(([kx, kz, d]) => Math.hypot(x - kx, z - kz) < d * 0.7)) continue;
         if (boxes.some((b) => x > b.minx - 3 && x < b.maxx + 3 && z > b.minz - 3 && z < b.maxz + 3)) continue;
         if (GRAVEL_ZONES.some((g) => Math.abs(x - g.x) < g.w / 2 + 2 && Math.abs(z - g.z) < g.d / 2 + 2)) continue;
@@ -777,7 +787,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     const list = [], okAt = (x, z) => {
       if (nearHighway(x, z) || nearStruct(x, z, 4)) return false;
       if (Math.max(Math.abs(x), Math.abs(z)) < 465) {
-        if (ROADS.some((r) => Math.abs(x - r) < 9 || Math.abs(z - r) < 9)) return false;
+        if (nearRoad(x, z, 9)) return false;
         if (keepAway.some(([kx, kz, d]) => Math.hypot(x - kx, z - kz) < d * 0.7)) return false;
         if (boxes.some((b) => x > b.minx - 3 && x < b.maxx + 3 && z > b.minz - 3 && z < b.maxz + 3)) return false;
         if (GRAVEL_ZONES.some((g) => Math.abs(x - g.x) < g.w / 2 + 2 && Math.abs(z - g.z) < g.d / 2 + 2)) return false;
@@ -792,7 +802,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     for (const line of ROADS) for (const ax of ['z', 'x']) for (const side of [1, -1]) {
       const inner = Math.abs(line) === 80, kind = inner ? (line > 0 ? 'lime' : 'beech') : Math.abs(line) === 400 ? 'palm' : 'banyan', step = inner ? 17 : Math.abs(line) === 400 ? 21 : 26;
       for (let a = -446; a < 446; a += step * (0.85 + R() * 0.3)) {
-        if (R() < 0.3 || ROADS.some((r) => Math.abs(a - r) < 16)) continue;
+        if (R() < 0.3 || nearCross(ax, line, a, 16)) continue;
         const o = line + side * (ROAD_W / 2 + 3.9), x = ax === 'z' ? o : a, z = ax === 'z' ? a : o; if (heightAt(x, z) > 1 || !okAt(x, z)) continue;
         add(kind, x, z, (kind === 'palm' ? 0.5 : kind === 'banyan' ? 0.55 : 0.42) + R() * 0.14);
       }
@@ -837,9 +847,15 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
       const side = inner ? (i % 2 ? 1 : -1) : 1;
       const off = ROAD_W / 2 + (inner ? 2.2 : 1.6);
       if (DEPOTS.some((d) => Math.hypot(line + side * off - d.x, a - d.z) < 14 || Math.hypot(a - d.x, line + side * off - d.z) < 14)) continue;
-      lampSpots.push({ x: line + side * off, z: a, ry: side > 0 ? -Math.PI / 2 : Math.PI / 2 });
-      lampSpots.push({ x: a, z: line + side * off, ry: side > 0 ? Math.PI : 0 });
+      if (!nearCross('z', line, a, 12)) lampSpots.push({ x: line + side * off, z: a, ry: side > 0 ? -Math.PI / 2 : Math.PI / 2 });
+      if (!nearCross('x', line, a, 12)) lampSpots.push({ x: a, z: line + side * off, ry: side > 0 ? Math.PI : 0 });
     }
+  }
+  // v79：縣市自己的街道也有路燈
+  for (const L of LINES) if (!L.base) for (const [a0, b0] of L.spans) for (let a = a0 + 25; a < b0 - 12; a += 50) {
+    if (nearCross(L.axis, L.at, a, 12)) continue;
+    const off = ROAD_W / 2 + 1.6;
+    lampSpots.push(L.axis === 'z' ? { x: L.at + off, z: a, ry: -Math.PI / 2 } : { x: a, z: L.at + off, ry: Math.PI });
   }
   // 市區路燈不要立在高架橋下、匝道上（路燈有 9 公尺高會穿過橋面）
   for (let i = lampSpots.length - 1; i >= 0; i--) { const l = lampSpots[i]; if (l.y === undefined && nearStruct(l.x, l.z, 2.5)) lampSpots.splice(i, 1); }
@@ -879,7 +895,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
       let prev = null;
       for (let a = -440; a <= 440; a += 44) {
         const o = line - (ROAD_W / 2 + 2.6), x = ax === 'z' ? o : a, z = ax === 'z' ? a : o;
-        if (ROADS.some((r) => Math.abs(a - r) < 13) || nearStruct(x, z, 5) || nearHighway(x, z) || heightAt(x, z) > 1 || DEPOTS.some((d) => Math.hypot(x - d.x, z - d.z) < 18) || boxes.some((b) => x > b.minx - 1 && x < b.maxx + 1 && z > b.minz - 1 && z < b.maxz + 1)) { prev = null; continue; }
+        if (nearCross(ax, line, a, 13) || nearRoad(x, z, ROAD_W / 2 + 1) || nearStruct(x, z, 5) || nearHighway(x, z) || heightAt(x, z) > 1 || DEPOTS.some((d) => Math.hypot(x - d.x, z - d.z) < 18) || boxes.some((b) => x > b.minx - 1 && x < b.maxx + 1 && z > b.minz - 1 && z < b.maxz + 1)) { prev = null; continue; }
         const it = { x, y: 0, z, ry: ax === 'z' ? 0 : Math.PI / 2 }; poles2.push(it); addBox(x, z, 0.5, 0.5);
         if (prev && Math.abs(a - prev.a) < 60) for (const off of [-0.9, 0, 0.9]) line3(prev, it, 0.7, 11.6, off);
         prev = Object.assign(it, { a });
@@ -1013,10 +1029,13 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     for (const line of ROADS) for (const ax of ['z', 'x']) for (let a = -452; a < 452; a += 5 + rr() * 11) {
       const o = line + (rr() * 2 - 1) * 6.2, x = ax === 'z' ? o : a, z = ax === 'z' ? a : o; if (!nearStruct(x, z, 1)) spots.push({ x, z, ry: ax === 'z' ? 0 : Math.PI / 2 });
     }
+    for (const L of LINES) if (!L.base) for (const [a0, b0] of L.spans) for (let a = a0 + 8; a < b0 - 8; a += 5 + rr() * 11) { // v79：縣市自己的街道也有裂縫補丁
+      const o = L.at + (rr() * 2 - 1) * 6.2, x = L.axis === 'z' ? o : a, z = L.axis === 'z' ? a : o; spots.push({ x, z, ry: L.axis === 'z' ? 0 : Math.PI / 2 });
+    }
     roadDecals(root, spots, addSnow);
     buildGrass(root, { addSnow, boxes, max: real.grass, rad: real.rad, ok: (x, z) => {
       if (Math.abs(x) > 458 || Math.abs(z) > 458 || surfaceAt(x, z) !== 'grass' || nearStruct(x, z, 1.5)) return false;
-      if (ROADS.some((r) => { const m = Math.abs(r) === 80 ? 11.4 : 8.4; return Math.abs(x - r) < m || Math.abs(z - r) < m; })) return false;
+      if (ROADS.some((r) => { const m = Math.abs(r) === 80 ? 11.4 : 8.4; return Math.abs(x - r) < m || Math.abs(z - r) < m; }) || nearRoad(x, z, 8.4)) return false;
       if ([[105, -280], [215, -282], [118, -205], [205, -205]].some(([fx, fz]) => Math.abs(x - fx) < 18.5 && Math.abs(z - fz) < 13.5)) return false; // 農田
       return Math.hypot(x - GAS.x, z - GAS.z) > 23;
     } });

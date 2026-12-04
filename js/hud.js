@@ -1,10 +1,20 @@
 // 儀表板（轉速表、速度表、檔位、油量、水溫、損傷）、GPS 小地圖與導航路線
-import { ROADS, ROAD_W, DEPOTS, GAS, GARAGE_BLD, DISTRICTS } from './world.js';
+import { ROAD_W, DEPOTS, GAS, GARAGE_BLD, DISTRICTS } from './world.js';
+import { LINES } from './streets.js';
 import { clamp, roundRectPath } from './util.js';
 import { PTS as HW_PTS, hwProject, inCity, LEN as HW_LEN, CITY_SIZE } from './highway.js';
 import { netRoute } from './roadnet.js';
 import { STRUCTS } from './elevated.js';
 import { TAIWAN_OUTLINE, REGIONS, FREEWAYS } from './regions.js';
+// v79：畫路（各縣市自己的街道也畫）
+function drawStreets(ctx) {
+  ctx.beginPath();
+  for (const L of LINES) for (const [a0, b0] of L.spans) {
+    const a = Math.max(a0, -CITY_SIZE), b = Math.min(b0, CITY_SIZE);
+    if (L.axis === 'z') { ctx.moveTo(L.at, a); ctx.lineTo(L.at, b); } else { ctx.moveTo(a, L.at); ctx.lineTo(b, L.at); }
+  }
+  ctx.stroke();
+}
 
 // ---------- 導航：地面道路＋高架／匝道（js/roadnet.js）----------
 // 國道上從 s0 走到 s1 的點（每 12 公尺一點）
@@ -49,7 +59,7 @@ export function drawMinimap(cv, st) {
     ctx.strokeText(zone.short, zone.x, zone.z); ctx.fillText(zone.short, zone.x, zone.z); ctx.restore();
   }
   ctx.strokeStyle = st.night ? '#4a5866' : '#8e979f'; ctx.lineWidth = ROAD_W; ctx.lineCap = 'butt';
-  for (const r of ROADS) { ctx.beginPath(); ctx.moveTo(r, -CITY_SIZE); ctx.lineTo(r, CITY_SIZE); ctx.moveTo(-CITY_SIZE, r); ctx.lineTo(CITY_SIZE, r); ctx.stroke(); }
+  drawStreets(ctx);
   // 高架橋、匝道、環道（淺色、比地面路亮一點）
   ctx.save(); ctx.strokeStyle = st.night ? '#b8c8d8' : '#dce4eb'; ctx.lineJoin = 'round';
   for (const S of STRUCTS) { ctx.lineWidth = S.hw * 1.6; ctx.beginPath(); S.pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.z) : ctx.moveTo(p.x, p.z))); ctx.stroke(); }
@@ -114,7 +124,7 @@ export function drawWorldMap(cv, st, view) {
   }
   const roadW = Math.max(ROAD_W, 3 / k);
   ctx.strokeStyle = '#7d868e'; ctx.lineWidth = roadW; ctx.lineCap = 'butt';
-  for (const r of ROADS) { ctx.beginPath(); ctx.moveTo(r, -CITY_SIZE); ctx.lineTo(r, CITY_SIZE); ctx.moveTo(-CITY_SIZE, r); ctx.lineTo(CITY_SIZE, r); ctx.stroke(); }
+  drawStreets(ctx);
   ctx.lineJoin = 'round';
   ctx.strokeStyle = '#8fb7e0';
   for (const S of STRUCTS) { ctx.lineWidth = Math.max(S.hw * 1.6, 3 / k); ctx.beginPath(); S.pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.z) : ctx.moveTo(p.x, p.z))); ctx.stroke(); }

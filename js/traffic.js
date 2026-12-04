@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { ROADS, DEPOTS, lightState, hasLight } from './world.js';
+import { LINES, crossings, hasRoad } from './streets.js';
 import { bridgeAt, underBridge } from './elevated.js';
 import { rng, clamp } from './util.js';
 import { groundAt, hwAt, hwProject, LEN as HW_LEN, TOLL_S, PTS as HW_PTS, CITY_SIZE, REST_FUEL, REST_REPAIR } from './highway.js';
@@ -14,6 +15,16 @@ const COLORS = ['#f2f2f2', '#c9ccd1', '#1c1c1f', '#2b3a55', '#8a1f1f', '#5b6770'
 const LANES = [1.75, 5.25];
 function lanePos(axis, line, dir, s, off = LANE) {
   return axis === 'z' ? { x: line - off * dir, z: s } : { x: s, z: line + off * dir };
+}
+// v79：隨便挑一段路（兩個路口中間），各縣市自己的街道也算
+function randomSpot(r, m = 12) {
+  for (let k = 0; k < 20; k++) {
+    const L = LINES[Math.floor(r() * LINES.length)], cs = crossings(L.axis, L.at);
+    if (cs.length < 2) continue;
+    const i = Math.floor(r() * (cs.length - 1)), a = cs[i] + m, b = cs[i + 1] - m;
+    if (b > a && L.spans.some(([p, q]) => p <= cs[i] && q >= cs[i + 1])) return { axis: L.axis, line: L.at, a, b };
+  }
+  return { axis: 'x', line: -80, a: -68, b: 68 };
 }
 function headingOf(axis, dir) { return axis === 'z' ? (dir > 0 ? 0 : Math.PI) : (dir > 0 ? Math.PI / 2 : -Math.PI / 2); }
 
@@ -216,9 +227,8 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
     // v35：每 7 台有一台公車
     const { g, len } = makeCar(i % 7 === 6 ? 'bus' : i % 5 === 2 ? 'scooter' : types[i % types.length], Math.floor(r() * COLORS.length));
     scene.add(g);
-    const axis = r() < 0.5 ? 'z' : 'x', line = ROADS[Math.floor(r() * ROADS.length)], dir = r() < 0.5 ? 1 : -1;
     // 起點：兩個路口之間
-    const seg = Math.floor(r() * (ROADS.length - 1)), a = ROADS[seg] + 12, b = ROADS[seg + 1] - 12;
+    const { axis, line, a, b } = randomSpot(r), dir = r() < 0.5 ? 1 : -1;
     const lane = len < 3 ? 1 : r() < 0.5 ? 0 : 1; // 機車騎外側車道
     cars.push({ g, len, axis, line, dir, s: a + r() * (b - a), v: 8, vmax: len < 3 ? 11 + r() * 3 : 10 + r() * 4, turn: null, stall: 0, lane, lo: LANES[lane], laneCD: 0, yaw: 0 });
   }
@@ -243,8 +253,8 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
       let p;
       if (c.hw) { const s = 120 + r() * (UT_S - 150), d = r() < 0.5 ? 1 : -1; p = hwAt(s, d * 3.5); if (far(p, me)) { Object.assign(c, { s, dir: d, ut: null, v: 0, stall: 0, o: d * LANES[1], hl: 1, rest: null, crashT: 0 }); return true; } }
       else {
-        const axis = r() < 0.5 ? 'z' : 'x', line = ROADS[Math.floor(r() * ROADS.length)], dir = r() < 0.5 ? 1 : -1, seg = Math.floor(r() * (ROADS.length - 1));
-        const s = ROADS[seg] + 14 + r() * 132, lane = r() < 0.5 ? 0 : 1; p = lanePos(axis, line, dir, s, LANES[lane]);
+        const sp = randomSpot(r, 14), axis = sp.axis, line = sp.line, dir = r() < 0.5 ? 1 : -1;
+        const s = sp.a + r() * (sp.b - sp.a), lane = r() < 0.5 ? 0 : 1; p = lanePos(axis, line, dir, s, LANES[lane]);
         if (far(p, me)) { Object.assign(c, { axis, line, dir, s, turn: null, passed: null, v: 0, stall: 0, lane, lo: LANES[lane], plan: null, crashT: 0 }); return true; }
       }
     }
@@ -258,7 +268,7 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
   function nextCross(c) {
     // 前方下一個路口
     let best = null;
-    for (const rr of ROADS) if ((rr - c.s) * c.dir > -0.01 && (best === null || Math.abs(rr - c.s) < Math.abs(best - c.s))) best = rr;
+    for (const rr of crossings(c.axis, c.line)) if ((rr - c.s) * c.dir > -0.01 && (best === null || Math.abs(rr - c.s) < Math.abs(best - c.s))) best = rr;
     return best;
   }
 
@@ -270,9 +280,11 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
     if (c.axis === 'x' && c.line === -80 && c.dir > 0 && cross === lastX) return { straight: true }; // 最東邊的路口：直走上國道（出城只有這條路）
     if (c.axis === 'z' ? underBridge(c.line, cross) : underBridge(cross, c.line)) return { straight: true }; // v62：橋上和橋下的車都直走
     const opts = [];
-    if (ROADS.includes(cross + c.dir * 160)) opts.push({ straight: true });
+    if (hasRoad(c.axis, c.line, cross + c.dir * 10) && crossings(c.axis, c.line).some((k) => (k - cross) * c.dir > 1)) opts.push({ straight: true }); // v79：路有接下去、前面還有路口才直走
     if (c.axis === 'x' && c.line === -80 && c.dir > 0 && cross >= lastX - 160) opts.push({ straight: true }, { straight: true });
-    for (const nd of [1, -1]) if (ROADS.includes(c.line + nd * 160)) opts.push({ nd });
+    const pa = c.axis === 'z' ? 'x' : 'z';
+    for (const nd of [1, -1]) if (hasRoad(pa, cross, c.line + nd * 10) && crossings(pa, cross).some((k) => (k - c.line) * nd > 1)) opts.push({ nd });
+    if (!opts.length) for (const nd of [1, -1]) if (hasRoad(pa, cross, c.line + nd * 10)) return { nd }; // v79：沒路口可選時至少轉進有路的那邊
     return opts[Math.floor(r() * opts.length)] || { straight: true };
   }
   function startTurn(c, cross, o) {
@@ -382,7 +394,7 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
     incT = 70 + r() * 60;
     const me = rigPts[0];
     const cand = cars.filter((c) => !c.turn && !c.fly && !(c.crashT > 0) && (() => {
-      const cr = nextCross(c), d = cr === null ? 99 : (cr - c.s) * c.dir, back = 160 - d; // 離上一個路口多遠
+      const cr = nextCross(c), d = cr === null ? 99 : (cr - c.s) * c.dir, pr = crossings(c.axis, c.line).filter((k) => (c.s - k) * c.dir > 0), back = pr.length ? Math.min(...pr.map((k) => Math.abs(c.s - k))) : 99; // 離上一個路口多遠
       const dm = Math.hypot(c.g.position.x - me.x, c.g.position.z - me.z);
       return d > 40 && back > 30 && dm > 110 && dm < 420;
     })());
@@ -718,5 +730,5 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
   function setVisible(v) { allCars().forEach((c) => (c.g.visible = v)); for(const item of managedFleet.values()) item.g.visible=v && item.unit && (item.unit.status==='outbound'||item.unit.status==='returning'); }
   // 小地圖用：拋錨／事故車的位置
   function incidents() { return allCars().filter((c) => c.crashT > 0).map((c) => c.g.position); }
-  return { update, circles, positions, setVisible, syncFleet, updateFleet, fleetPositions, fleetObject, crash, launch, incidents };
+  return { update, circles, positions, setVisible, syncFleet, updateFleet, fleetPositions, fleetObject, crash, launch, incidents, allCars };
 }
