@@ -55,3 +55,13 @@ export const IS_TAICHUNG = COUNTY.id === 'taichung';
 export const BORDER_S = 236;
 export const currentRegion = () => COUNTY;
 for (const c of COUNTIES) REGIONS.push({ id: c.id, name: c.short, area: c.area, lon: c.lon, lat: c.lat, open: true, here: c === COUNTY });
+// v80：縣市照台灣地理串起來：西部由北往南一條，東部（宜蘭→花蓮→台東）一條；
+// 最南的屏東和台東互通（繞過南端），最北的基隆和宜蘭互通。南投在彰化和雲林中間。
+const WEST = ['keelung', 'taipei', 'newtaipei', 'taoyuan', 'hsinchu', 'miaoli', 'taichung', 'changhua', 'nantou', 'yunlin', 'chiayi', 'tainan', 'kaohsiung', 'pingtung'], EAST = ['yilan', 'hualien', 'taitung'];
+export const NB = {}; // { 縣市: { n: 北邊出口通到哪, s: 南邊出口通到哪 } }
+for (const L of [WEST, EAST]) L.forEach((id, i) => { NB[id] = { n: L[i - 1], s: L[i + 1] }; });
+NB.keelung.n = 'yilan'; NB.yilan.n = 'keelung'; NB.pingtung.s = 'taitung'; NB.taitung.s = 'pingtung';
+const byId = (id) => COUNTIES.find((c) => c.id === id);
+export const NORTH_OF = byId(NB[COUNTY.id].n), SOUTH_OF = byId(NB[COUNTY.id].s);
+// 出地圖的路：北邊走 x=-240 那條、南邊走 x=240 那條（其他路的盡頭是老房子擋住）
+export const EXIT_N = -240, EXIT_S = 240, EXIT_Z = 446;

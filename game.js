@@ -34,10 +34,10 @@ import { clamp, wrapAngle } from './js/util.js';
 import { structHeights, deckBlocked } from './js/elevated.js';
 import { roadSpots } from './js/roadnet.js';
 import { CITY_SIZE, LEN as HW_LEN } from './js/highway.js';
-import { COUNTIES, COUNTY, COUNTY_IDS, IS_TAICHUNG, BORDER_S } from './js/regions.js';
+import { COUNTIES, COUNTY, COUNTY_IDS, IS_TAICHUNG, BORDER_S, NORTH_OF, SOUTH_OF, NB, EXIT_N, EXIT_S, EXIT_Z } from './js/regions.js';
 import { groundAt, surfaceY, hwPen, hwAt, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v79';
+const VERSION = 'v80';
 const GARAGE_QUIET = 0.3; // v75：不在開車（改裝廠、主選單、暫停）時引擎聲只剩 3 成
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -1550,6 +1550,7 @@ function rigPoints(x, z, h, th) {
 function underDeck(x, z, h, th) { return rigPoints(x, z, h, th).some((p, k) => inCity(p.x, p.z) && deckBlocked(p.x, p.z, k > 1 ? Math.max(S.y, S.yA) : S.y)); }
 // v72：碰到的東西（哪一點、往哪邊推、卡多深）。附近的房子和車子先篩好，不用每次全部算
 let nearBoxes = [], nearX = 1e9, nearZ = 1e9, carCircles = null;
+const EDGE = 458; // v80：地圖邊緣（市區 460 再往內一點，車子永遠不會開出市區範圍）
 function contacts(x, z, h, th) {
   if (Math.hypot(x - nearX, z - nearZ) > 12) { nearX = x; nearZ = z; nearBoxes = boxes.filter((b) => b.minx < x + 45 && b.maxx > x - 45 && b.minz < z + 45 && b.maxz > z - 45); }
   if (!carCircles) carCircles = traffic.circles().filter((c) => Math.abs(c.x - x) < 45 && Math.abs(c.z - z) < 45);
@@ -1557,6 +1558,9 @@ function contacts(x, z, h, th) {
   for (let k = 0; k < rp.length; k++) {
     const p = rp[k], isOut = Math.abs(p.x) > WORLD - p.r || Math.abs(p.z) > WORLD - p.r;
     const add = (nx, nz, pen, o) => { if (pen > 0) out.push({ k, p, nx, nz, pen, ...o }); };
+    // v80：地圖邊緣是一道牆（老房子後面），只有國道出口可以出去；不會再開出去卡在半空中
+    const edge = Math.max(Math.abs(p.x), Math.abs(p.z)) + p.r - EDGE, onHw = edge > 0 && hwPen(p.x, p.z, 0) < 2; // 國道、休息站範圍內不算邊緣
+    if (edge > 0 && !onHw) { if (Math.abs(p.x) >= Math.abs(p.z)) add(-Math.sign(p.x), 0, edge); else add(0, -Math.sign(p.z), edge); continue; }
     if (isOut || !inCity(p.x, p.z)) { // 城外只能走國道（市區邊緣外那一圈也一樣）
       const pen = hwPen(p.x, p.z, p.r);
       if (pen > 0) { const e = 0.2, nx = hwPen(p.x - e, p.z, p.r) - hwPen(p.x + e, p.z, p.r), nz = hwPen(p.x, p.z - e, p.r) - hwPen(p.x, p.z + e, p.r), n = Math.hypot(nx, nz); if (n > 1e-4) add(nx / n, nz / n, pen); else add(0, 0, pen); }
@@ -2116,6 +2120,17 @@ function borderCheck() {
   const east = Math.cos(S.heading - hwAt(h.s).hd) > 0.3 && S.v > 1;
   if (d < 6 && east && !S.borderLatch) { S.borderLatch = true; openRegionPicker(true); }
 }
+// v80：開到地圖最北／最南的出口路，直接進到隔壁縣市（照台灣地理串連）
+function edgeCheck() {
+  if (S.mode !== 'drive') return;
+  const n = S.z < -EXIT_Z && Math.abs(S.x - EXIT_N) < 9 && Math.cos(S.heading) < -0.3, s = S.z > EXIT_Z && Math.abs(S.x - EXIT_S) < 9 && Math.cos(S.heading) > 0.3;
+  if (!(n || s) || Math.abs(S.v) < 0.5) { if (Math.abs(S.z) < EXIT_Z - 20) S.edgeLatch = false; return; }
+  if (S.edgeLatch) return; S.edgeLatch = true;
+  // 到了隔壁縣市：從「通回這裡的那個出口」進去（例如往北開→到北邊縣市的南邊入口，往北開進市區）
+  const to = n ? NORTH_OF : SOUTH_OF, back = NB[to.id], atS = back.s === COUNTY.id;
+  if (S.mission && S.mission.stage !== 'deliver') toast('換縣市了，還沒裝貨的訂單取消', 2200);
+  travelTo(to.id, atS ? { x: EXIT_S + 3.5, z: EXIT_Z - 26, h: Math.PI } : { x: EXIT_N - 3.5, z: -EXIT_Z + 26, h: 0 });
+}
 function openRegionPicker(atBorder = false) {
   const m = S.mission, busy = !!(m && m.stage === 'deliver'), area = ['北部', '中部', '南部', '東部'];
   let h = `<div class="jb-head"><span>🛣 ${atBorder ? '縣市交界：要去哪裡？' : '換縣市'}</span><button id="rgClose">${atBorder ? '繼續往前' : '關閉'}</button></div>`;
@@ -2131,12 +2146,12 @@ $('#regionBody').addEventListener('click', (e) => {
   if (e.target.closest('#rgClose') || e.target.closest('#rgStay')) { closeRegionPicker(); return; }
   const b = e.target.closest('[data-rg]'); if (b) travelTo(b.dataset.rg);
 });
-function travelTo(id) {
+function travelTo(id, pose = null) {
   const K = COUNTIES.find((c) => c.id === id); if (!K || K === COUNTY) return;
   if (S.mission && S.mission.stage === 'deliver') { toast('車上有貨，先送到目的地才能換縣市', 2000); return; }
   const P = hwAt(BORDER_S - 20, -3.5); // 到了新的縣市：在國道西行車道，往市區開
   save.region = id; S.mission = null; S.coupled = false; S.parked = null; S.pendingPark = null;
-  save.run = { x: P.x, z: P.z, y: P.y, h: P.hd + Math.PI, coupled: false, mission: null, parked: null };
+  save.run = pose ? { x: pose.x, z: pose.z, y: 0, h: pose.h, coupled: false, mission: null, parked: null } : { x: P.x, z: P.z, y: P.y, h: P.hd + Math.PI, coupled: false, mission: null, parked: null };
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { save.region = COUNTY.id; toast('存檔失敗，沒辦法換縣市', 2000); return; }
   try { sessionStorage.setItem('xcTravel', '1'); } catch (e) { /* 不能自動開車也沒關係 */ }
   closeRegionPicker(); toggleMap(false);
@@ -2170,7 +2185,7 @@ function updateHud(dt) {
       <div class="m-row m-nav">${eta}</div>`;
     if (html !== lastMission) { $('#missionText').innerHTML = html; lastMission = html; }
   }
-  borderCheck();
+  borderCheck(); edgeCheck();
   { const w = whereAmI(S.x, S.z), txt = `📍 ${w.county}${w.town ? ' ' + w.town : ''}`; if (txt !== S.locTxt) { $('#locChip').textContent = txt; if (S.locCounty && S.locCounty !== w.county && S.mode === 'drive') toast(`歡迎進入 ${w.county}`, 1800); S.locTxt = txt; S.locCounty = w.county; } }
   if (S.hint !== lastHint) { lastHint = S.hint; $('#hintBar').textContent = S.hint; $('#hintBar').classList.toggle('hidden', !S.hint); }
   $('#navSign').classList.toggle('hidden', !m); $('#mission').classList.toggle('hidden', !m);

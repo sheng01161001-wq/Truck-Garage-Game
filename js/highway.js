@@ -162,7 +162,8 @@ export const isInterchangeRoad = (x, z) => onStruct(x, z);
 export function groundAt(x, z, refY = null, tol = 0.6) {
   if (inCity(x, z)) return pickLevel(x, z, refY, tol);
   const q = hwProject(x, z);
-  return q.s < 0 ? 0 : roadY(q.s);
+  if (q.s < 0 || Math.abs(q.o) > wallHalf(q.s) + 12) return 0; // v80：離國道很遠（地圖邊緣外面）就是平地，不會被抬到遠處山路的高度
+  return roadY(q.s);
 }
 function inTunnelS(s) { return TUNNELS.some((t) => s >= t.s0 && s <= t.s1); }
 export function inTunnel(x, y, z) {

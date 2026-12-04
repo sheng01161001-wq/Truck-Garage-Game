@@ -15,7 +15,7 @@ import { initScenery, setSceneryNight, place, scatter, has, sizeOf } from './sce
 import { buildTrees } from './trees.js';
 import { terrainMat as groundTex, roadWear, roadDecals } from './terrain.js';
 import { buildGrass } from './grass.js';
-import { COUNTY, IS_TAICHUNG } from './regions.js';
+import { COUNTY, IS_TAICHUNG, NORTH_OF, SOUTH_OF, EXIT_N, EXIT_S } from './regions.js';
 import { buildStreets, nearRoad, nearCross, pieces, LINES, allNodes, lineOf, boxNearRoad } from './streets.js';
 
 export const ROADS = [-400, -240, -80, 80, 240, 400];
@@ -82,6 +82,7 @@ function terrainColor(x, z, h, out) {
   else out.copy(cSnow);
   return out.multiplyScalar(0.85 + n * 0.3);
 }
+const onExitRoad = (x, z) => Math.abs(z) > 440 && Math.abs(x - (z < 0 ? EXIT_N : EXIT_S)) < 12;
 export function onRoad(x, z) {
   if (Math.abs(x) > 460 || Math.abs(z) > 460) return false;
   return nearRoad(x, z, ROAD_W / 2 + 0.5);
@@ -750,6 +751,56 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     placed++;
   }
 
+  // ---------- v80：地圖邊緣一圈老房子（擋住開不過去的地方），北邊、南邊各留一條路通到隔壁縣市 ----------
+  {
+    const RE = rng(8080), FRONT = 462;
+    const rowA = ['row_a', 'row_b', 'row_c', 'row_d', 'apt_balcony', 'cstore', 'apt_gallery'].filter((n) => has(n));
+    const rowB = ['apt_corner', 'apt_modern', 'apt_balcony', 'apt_gallery', 'off_brick', 'row_d'].filter((n) => has(n));
+    const SC2 = { apt_gallery: 0.85 }, lists = new Map(), boxesF = [];
+    const gap = (side, a, b) => (side === 'n' ? EXIT_N : side === 's' ? EXIT_S : null) !== null && Math.max(a, b) > (side === 'n' ? EXIT_N : EXIT_S) - 12 && Math.min(a, b) < (side === 'n' ? EXIT_N : EXIT_S) + 12;
+    const pose = (side, c, off) => (side === 'n' ? [c, -off, 0] : side === 's' ? [c, off, Math.PI] : [off, c, -Math.PI / 2]);
+    for (const side of ['n', 's', 'e']) for (const [names, back] of [[rowA, 0], [rowB, 26]]) {
+      for (let a = -505; a < 505;) {
+        const name = names.length ? names[Math.floor(RE() * names.length)] : null, sc = name ? SC2[name] || 1 : 1;
+        const w = name ? sizeOf(name).x * sc : 12 + RE() * 8, mz = name ? ENV[name].box.max.z * sc : 8, c = a + w / 2;
+        if (gap(side, a, a + w)) { a += 3; continue; }
+        const [x, z, ry] = pose(side, c, FRONT + back + mz), h = naturalHeight(x, z);
+        if (!nearHighway(x, z, 10) && h > -0.5 && h < 6) {
+          if (name) { if (!lists.has(name)) lists.set(name, []); lists.get(name).push({ x, z, y: Math.max(0, h) - 0.3, ry, sc }); }
+          else boxesF.push([x, z, w, 10 + RE() * (back ? 22 : 10), ry]);
+        }
+        a += w + 0.4 + RE() * 1.2;
+      }
+    }
+    for (const [name, list] of lists) scatter(root, name, list, { cell: 5000, cast: !low }); // 一種房子一批（手機才不會多出幾百次繪圖）
+    if (boxesF.length) { // 沒有模型（載不到）時：方塊老公寓
+      const f = facadeTex('apartment', 3), mat = stdMat({ map: f.map, emissiveMap: f.emi, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.85 }); nightMats.push({ mat, on: 0.85 });
+      for (const [x, z, w, hh, ry] of boxesF) mesh(new THREE.BoxGeometry(w, hh, 14), mat, x, hh / 2, z, root, { ry });
+    }
+    // 出口路：路面一直延伸到房子後面，看起來接得下去；上面掛往隔壁縣市的路牌
+    for (const sg of [-1, 1]) { let e = 460; while (e < 560 && Math.abs(naturalHeight(sg < 0 ? EXIT_N : EXIT_S, sg * (e + 5))) < 0.5) e += 5; if (sg < 0) addSeg('z', EXIT_N, -e, -460); else addSeg('z', EXIT_S, 460, e); } // 地勢平的地方才鋪
+    const postM = stdMat({ color: 0x6b7178, metalness: 0.6, roughness: 0.4 });
+    const board = (x, z, ry, text, sub) => {
+      const t = canvasTex(1024, 256, (g, w, h) => { g.fillStyle = '#0f6b3a'; g.fillRect(0, 0, w, h); g.strokeStyle = '#fff'; g.lineWidth = 10; g.strokeRect(12, 12, w - 24, h - 24); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `bold 96px ${FONT}`; g.fillText(text, w / 2, h * 0.42, w * 0.9); g.font = `bold 44px ${FONT}`; g.fillText(sub, w / 2, h * 0.78, w * 0.9); });
+      const m = stdMat({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.6 });
+      const pl = mesh(new THREE.PlaneGeometry(14, 3.5), m, x, 7.6, z, root, { cast: false }); pl.rotation.y = ry;
+    };
+    for (const [ex, zz, to, here] of [[EXIT_N, -452, NORTH_OF, 1], [EXIT_S, 452, SOUTH_OF, -1]]) {
+      for (const dx of [-8.2, 8.2]) { mesh(new THREE.CylinderGeometry(0.25, 0.3, 9.4, 10), postM, ex + dx, 4.7, zz, root); addBox(ex + dx, zz, 0.6, 0.6); }
+      mesh(new THREE.BoxGeometry(17, 0.5, 0.4), postM, ex, 9.6, zz, root);
+      board(ex, zz + here * 0.25, here > 0 ? 0 : Math.PI, `${here > 0 ? '↑' : '↓'} 往 ${to.name}`, '開過去就到了'); // 朝市區（開出去的人看得到）
+      board(ex, zz - here * 0.25, here > 0 ? Math.PI : 0, `歡迎光臨 ${COUNTY.name}`, `${here > 0 ? '從北邊' : '從南邊'}進入`);
+    }
+    // 其他路的盡頭：紅白路障
+    const barM = stdMat({ map: stripeTex('#c62828', '#eeeeee', 6), roughness: 0.6 });
+    for (const line of ROADS) for (const [ax, sg] of [['z', -1], ['z', 1], ['x', 1], ['x', -1]]) {
+      if ((ax === 'z' && sg < 0 && line === EXIT_N) || (ax === 'z' && sg > 0 && line === EXIT_S) || (ax === 'x' && sg > 0 && line === -80)) continue;
+      const x = ax === 'z' ? line : sg * 455, z = ax === 'z' ? sg * 455 : line;
+      if (DEPOTS.some((d) => Math.hypot(x - d.bx, z - d.bz) < 30) || naturalHeight(x, z) < -0.5) continue;
+      const b = mesh(new THREE.BoxGeometry(ROAD_W, 1.1, 0.5), barM, x, 0.9, z, root); if (ax === 'x') b.rotation.y = Math.PI / 2;
+      for (const o of [-5.5, 5.5]) mesh(new THREE.BoxGeometry(0.2, 0.9, 0.2), postM, ax === 'z' ? x + o : x, 0.45, ax === 'z' ? z : z + o, root);
+    }
+  }
   // ---------- 樹 ----------
   const pine = mergeGeometries([new THREE.ConeGeometry(2.4, 4.5, 8).translate(0, 4.5, 0), new THREE.ConeGeometry(1.9, 3.6, 8).translate(0, 6.6, 0), new THREE.ConeGeometry(1.3, 2.8, 8).translate(0, 8.4, 0)]);
   const trunk = new THREE.CylinderGeometry(0.25, 0.35, 3, 6).translate(0, 1.5, 0);
@@ -766,6 +817,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
       const x = (R() * 2 - 1) * area, z = (R() * 2 - 1) * area, h = heightAt(x, z);
       if (h < minH || h > maxH) continue;
       if (nearHighway(x, z)) continue;
+      if (onExitRoad(x, z)) continue; // v80：出口路上不長樹
       if (nearStruct(x, z, 2.5)) continue; // 樹不要長在高架和匝道上
       if (Math.max(Math.abs(x), Math.abs(z)) < 465) {
         if (nearRoad(x, z, 12)) continue;
@@ -785,7 +837,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
   if (has('plane')) {
     // v47：台灣常見的行道樹（大王椰子、榕樹、樟樹類）、香蕉、山上的針葉林和蕨類
     const list = [], okAt = (x, z) => {
-      if (nearHighway(x, z) || nearStruct(x, z, 4)) return false;
+      if (nearHighway(x, z) || nearStruct(x, z, 4) || onExitRoad(x, z)) return false;
       if (Math.max(Math.abs(x), Math.abs(z)) < 465) {
         if (nearRoad(x, z, 9)) return false;
         if (keepAway.some(([kx, kz, d]) => Math.hypot(x - kx, z - kz) < d * 0.7)) return false;
