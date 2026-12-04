@@ -21,15 +21,15 @@ export const ROAD_W = 14;
 export const WORLD = 466;
 // 可探索區域標記：供世界入口標示與 GPS 小地圖共用。
 export const DISTRICTS = [
-  { name: '台中市區', short: '市區', x: 0, z: 0, rx: 92, rz: 92, color: '#d7a84b' },
-  { name: '台中港區', short: '台中港', x: -226, z: 164, rx: 74, rz: 72, color: '#4a9bd4' },
-  { name: '台中工業區', short: '工業區', x: 202, z: -54, rx: 78, rz: 92, color: '#9aa6b2' },
-  { name: '彰化農業區', short: '農業區', x: 164, z: -228, rx: 72, rz: 62, color: '#83b65b' },
-  { name: '南投山區', short: '山區', x: 590, z: -100, rx: 110, rz: 150, color: '#7eaa83' },
-  { name: '大肚轉運區', short: '大肚', x: -390, z: -110, rx: 78, rz: 100, color: '#c18a5a' },
-  { name: '豐原倉儲區', short: '豐原', x: -20, z: -390, rx: 110, rz: 62, color: '#8c9aa8' },
-  { name: '太平冷鏈區', short: '太平', x: 390, z: 100, rx: 62, rz: 100, color: '#65a9bd' },
-  { name: '烏日物流區', short: '烏日', x: 100, z: 390, rx: 100, rz: 62, color: '#b49a55' },
+  { name: '台中市區', short: '市區', county: '台中市', town: '西區', x: 0, z: 0, rx: 92, rz: 92, color: '#d7a84b' },
+  { name: '台中港區', short: '台中港', county: '台中市', town: '梧棲區 台中港', x: -226, z: 164, rx: 74, rz: 72, color: '#4a9bd4' },
+  { name: '台中工業區', short: '工業區', county: '台中市', town: '西屯區 工業區', x: 202, z: -54, rx: 78, rz: 92, color: '#9aa6b2' },
+  { name: '彰化農業區', short: '農業區', county: '彰化縣', town: '和美鎮', x: 164, z: -228, rx: 72, rz: 62, color: '#83b65b' },
+  { name: '南投山區', short: '山區', county: '南投縣', town: '國姓鄉', x: 590, z: -100, rx: 110, rz: 150, color: '#7eaa83' },
+  { name: '大肚轉運區', short: '大肚', county: '台中市', town: '大肚區', x: -390, z: -110, rx: 78, rz: 100, color: '#c18a5a' },
+  { name: '豐原倉儲區', short: '豐原', county: '台中市', town: '豐原區', x: -20, z: -390, rx: 110, rz: 62, color: '#8c9aa8' },
+  { name: '太平冷鏈區', short: '太平', county: '台中市', town: '太平區', x: 390, z: 100, rx: 62, rz: 100, color: '#65a9bd' },
+  { name: '烏日物流區', short: '烏日', county: '台中市', town: '烏日區', x: 100, z: 390, rx: 100, rz: 62, color: '#b49a55' },
 ];
 export const DEPOTS = [
   { name: '台中港', emoji: '🚢', x: -266, z: 160, bx: -288, bz: 160, color: '#1f5fa8', kind: 'port' },

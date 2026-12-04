@@ -122,7 +122,7 @@ export const Snd = {
   resume() { if (this.ctx) this.ctx.resume(); },
 
   // 每一幀更新：rpm、油門、速度、路面、雨、引擎有沒有發動、在車內
-  update({ rpm, throttle, speed, surface, rain, running, inside, retard = false, storm = false, quiet = 1 }) {
+  update({ rpm, throttle, speed, surface, rain, running, inside, retard = false, storm = false, quiet = 1, skid = 0 }) {
     // v72：聲音被系統暫停（切 App、接電話、沒開聲音）時不要一直下指令：時間停住、指令只會越堆越多，最後整個遊戲卡死
     if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
     const now = performance.now(), gap = now - (this.lastUp || 0); if (gap < 50) return; this.lastUp = now; // 一秒 20 次就夠了
@@ -160,7 +160,8 @@ export const Snd = {
     this.turboG.gain.setTargetAtTime(running ? boost * (inside ? 0.004 : 0.008) : 0, t, 0.25);
     this.turboAir.g.gain.setTargetAtTime(running ? boost * 0.03 : 0, t, 0.25);
     const sp = Math.abs(speed);
-    this.tireN.g.gain.setTargetAtTime(Math.min(0.12, sp * 0.005) * (surface === 'road' ? 1 : 0.6), t, 0.1);
+    this.tireN.g.gain.setTargetAtTime(Math.min(0.12, sp * 0.005) * (surface === 'road' ? 1 : 0.6) + skid * Math.min(1, sp / 10) * 0.16, t, 0.1); // v76：甩尾時輪胎磨地聲
+    if (this.tireN.fl) this.tireN.fl.frequency.setTargetAtTime(420 + skid * 900, t, 0.1);
     this.gravelN.g.gain.setTargetAtTime(surface !== 'road' ? Math.min(0.08, sp * 0.008) : 0, t, 0.1);
     this.windN.g.gain.setTargetAtTime(Math.min(0.1, sp * sp * 0.00012) * (inside ? 0.5 : 1), t, 0.2);
     this.windN.fl.frequency.setTargetAtTime(500 + sp * 20, t, 0.2);

@@ -548,3 +548,7 @@ body:not(.touch).cab-view #cabInfo { display: none; } /* 電腦看得清楚車�
 @media (min-width: 641px) and (max-width: 1100px) { body:not(.fold) #navBox { right: 484px; } body:not(.touch).fold #navBox { left: 50%; right: auto; transform: translateX(-50%); } }
 @media (min-width: 1101px) { body.fold #navBox { left: 50%; right: auto; transform: translateX(-50%); } }
 @media (max-height: 560px) and (orientation: landscape) { body.touch:not(.fold) #navBox { right: calc(var(--sr) + 390px); } }
+
+/* v76：左上目前位置 */
+#locChip { margin-top: 6px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+body.touch #locChip { font-size: 12px; padding: 3px 8px; max-width: 100px; margin-top: 4px; }

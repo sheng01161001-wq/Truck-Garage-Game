@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {
   buildWorld, boxes, DEPOTS, GAS, GARAGE_BLD, SPAWN, SHOWROOM, WORLD, surfaceAt,
-  setWet, setSnow, setNight, lampPositions, updateTrafficLights, updateWorldAnim, setWorldVisible, SHOWROOM_LAMPS, SHOW_LIGHTS, setShowLight, setShowTheme, ROADS, hasLight, lightState,
+  setWet, setSnow, setNight, lampPositions, updateTrafficLights, updateWorldAnim, setWorldVisible, SHOWROOM_LAMPS, SHOW_LIGHTS, setShowLight, setShowTheme, ROADS, hasLight, lightState, DISTRICTS,
 } from './js/world.js';
 import { buildRig, setTruckLights, setTruckGLB, setTruckLow } from './js/truck.js';
 import { loadTruckModels, status as MODEL_STATUS, failedModels, allModelsOk } from './js/modelLoader.js';
@@ -33,9 +33,10 @@ import { drawCluster, drawDash, drawMinimap, computeRoute, drawWorldMap, mapBoun
 import { clamp, wrapAngle } from './js/util.js';
 import { structHeights, deckBlocked } from './js/elevated.js';
 import { roadSpots } from './js/roadnet.js';
+import { CITY_SIZE, LEN as HW_LEN } from './js/highway.js';
 import { groundAt, surfaceY, hwPen, hwAt, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v75';
+const VERSION = 'v76';
 const GARAGE_QUIET = 0.3; // v75：不在開車（改裝廠、主選單、暫停）時引擎聲只剩 3 成
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -642,6 +643,7 @@ function checkMission(dt) {
     if (decel > 6.4) m.cargoDmg = Math.min(1, m.cargoDmg + dt * 0.02 * fr);
     if (S.lastSurface !== 'road' && Math.abs(S.v) > 8) m.cargoDmg = Math.min(1, m.cargoDmg + dt * 0.006 * fr);
     if (S.rollover) m.cargoDmg = 1;
+    if ((S.drift || 0) > 0.3) m.cargoDmg = Math.min(1, m.cargoDmg + dt * 0.01 * fr); // v76：載貨甩尾，貨物會受損
   }
   if (m.stage === 'deliver') {
     if (m.fresh && m.elapsed > m.deadline) m.cargoDmg = Math.min(1, m.cargoDmg + dt * 0.003); // 生鮮遲到慢慢壞掉
@@ -1649,6 +1651,7 @@ function drive(dt) {
   const cruiseThr = S.cruise && !input.up ? clamp((S.cruise - S.v) * 0.6 + 0.25, 0, 1) : 0; // v40：定速巡航
   S.thr += ((input.up ? 1 : cruiseThr) - S.thr) * Math.min(1, dt * 4);
   const brkIn = input.down ? 1 : 0;
+  if (brkIn && S.gear >= 0 && !S.revSel && !S.cruise) S.thr = 0; // v76：踩煞車油門馬上放掉（原本油門要慢慢收，會跟煞車互相抵消，感覺煞車很慢）
   const noFuel = save.fuel <= 0;
   const PF = perf(save.truck); // v59：渦輪、進排氣、冷卻、後輪的效果
   const power = (1 - save.damage * 0.45) * (noFuel || !S.engineOn ? 0 : 1); // v40：熄火沒有動力
@@ -1715,7 +1718,11 @@ function drive(dt) {
   // 煞車：重車煞車距離比較長
   const ceramic = save.truck.brakes === 'ceramic';
   const fade = 1 - clamp((S.brakeTemp - (ceramic ? 0.7 : 0.45)) * 0.62, 0, 0.38);
-  let brakeDecel = brakePedal * (ceramic ? 8.4 : 7.4) * grip * (1 - tons / 65) * fade; // 重車煞車距離長：滿載大約是空車的 1.6 倍
+  // v76：甩尾：時速 30 以上重踩煞車又打方向，車尾會滑出去；放開煞車、方向回正就收回來（接拖車時甩得比較小）
+  const steerMax = Math.min(0.6 / (1 + Math.abs(S.v) * 0.07), Math.atan(11 * L / Math.max(1, S.v * S.v))); // 這個車速方向盤最多能打多少
+  const driftOn = !rev && S.v > 11 && Math.abs(S.steer) > Math.max(0.05, steerMax * 0.7) && brakePedal > 0.5 && !S.rollover; // 要方向打很多才會甩（一般彎道煞車不會）
+  S.drift = clamp((S.drift || 0) + (driftOn ? dt * 2.2 : -dt * (brakePedal > 0 ? 1.2 : 2.5)), 0, 1);
+  let brakeDecel = brakePedal * (ceramic ? 9.6 : 8.6) * grip * (1 - tons / 65) * fade * (1 - 0.6 * S.drift); // 重車煞車距離長：滿載大約是空車的 1.6 倍；v76 煞車力加大；甩尾時輪胎在滑、減速比較少
   if (wrongWay) brakeDecel = Math.max(brakeDecel, accelPedal * 4.6 * grip * (1 - tons / 65));
   if (S.handbrake || springBrake) brakeDecel = Math.max(brakeDecel, 4.5 * grip); // 手煞車／彈簧煞車
   S.v += a * dt;
@@ -1747,8 +1754,14 @@ function drive(dt) {
   S.slip = latNow > latMax ? Math.min(1, (latNow - latMax) / latMax) : Math.max(0, S.slip - dt * 2);
   if (latNow > latMax && Math.abs(S.v) > 1) yawRate *= latMax / latNow;
   if (S.slip > 0.15 && !S.hint) S.hint = wet ? '🌧 路滑打滑了！慢一點再轉' : '輪胎打滑了！慢一點再轉';
-  S.heading += yawRate * dt; S.yawRate = yawRate;
-  S.x += Math.sin(S.heading) * S.v * dt; S.z += Math.cos(S.heading) * S.v * dt;
+  S.yawRate = yawRate; // 翻車、側傾用沒有甩尾的部分（甩尾不會害車子翻）
+  if (S.v === 0) { S.drift = 0; S.beta = 0; } // 停下來、回廠、脫困後不要殘留
+  const dk = S.drift * (S.coupled ? 0.55 : 1) * Math.min(1, Math.max(0, S.v) / 14);
+  if (dk > 0) { yawRate += Math.sign(S.steer || S.beta || 1) * dk * 0.6; S.v = Math.max(0, S.v - dk * 1.2 * dt); }
+  S.beta = (S.beta || 0) + ((dk > 0.02 ? Math.sign(S.steer || S.beta || 1) * 0.45 * dk : 0) - (S.beta || 0)) * Math.min(1, dt * 3); // 車頭跟實際行進方向的夾角
+  if (S.drift > 0.25 && !S.hint) S.hint = S.coupled ? '🔥 甩尾中！拖車會跟著甩，放開煞車、方向回正就收回來' : '🔥 甩尾中！放開煞車、方向回正就收回來';
+  S.heading += yawRate * dt;
+  S.x += Math.sin(S.heading - S.beta) * S.v * dt; S.z += Math.cos(S.heading - S.beta) * S.v * dt;
   if (S.coupled) S.trailerHeading += (S.v / LT) * Math.sin(S.heading - S.trailerHeading) * dt; else S.trailerHeading = S.heading;
   // 折刀（拖車甩尾）：濕地或打滑時重踩煞車又在轉彎，拖車會往外甩
   const relJ = wrapAngle(S.heading - S.trailerHeading);
@@ -1833,7 +1846,7 @@ function drive(dt) {
   // 方向燈自動回正
   if ((S.ind === 'L' || S.ind === 'R') && Math.abs(S.steer) > 0.25) S.indArmed = true;
   if (S.indArmed && Math.abs(S.steer) < 0.05) { S.ind = null; S.indArmed = false; refreshButtons(); }
-  Snd.update({ rpm: S.rpm, throttle: accelPedal, speed: S.v, surface: surf, rain: wet, running: !noFuel && S.engineOn, inside: S.cam === 2, retard: S.retarder, storm: env.state.weather === 'storm' || env.state.weather === 'heavy' });
+  Snd.update({ rpm: S.rpm, throttle: accelPedal, speed: S.v, surface: surf, rain: wet, running: !noFuel && S.engineOn, inside: S.cam === 2, skid: S.drift || 0, retard: S.retarder, storm: env.state.weather === 'storm' || env.state.weather === 'heavy' });
 }
 
 // 紅綠燈：前面紅燈會提醒（v61：闖紅燈不罰錢）
@@ -2079,6 +2092,17 @@ function navInfo(route) {
   }
   return { text: '⬆ 直走' };
 }
+// v76：目前在哪個縣市、區（顯示在左上，換縣市時跳提示）
+function whereAmI(x, z) {
+  if (!inCity(x, z)) {
+    if (x < -CITY_SIZE) return { county: '台中市', town: '台中港外海' };
+    const h = hwProject(x, z);
+    if (Math.abs(h.o) < 40 && h.s > 0) return h.s > HW_LEN * 0.45 ? { county: '南投縣', town: h.s > HW_LEN - 90 ? '國姓鄉 林場' : '國道3號 山區' } : { county: '台中市', town: '國道3號' };
+    return x > CITY_SIZE ? { county: '南投縣', town: '山區' } : { county: '台中市', town: '' };
+  }
+  for (const d of DISTRICTS) if (((x - d.x) / d.rx) ** 2 + ((z - d.z) / d.rz) ** 2 <= 1) return { county: d.county || '台中市', town: d.town || d.short };
+  return { county: '台中市', town: '' };
+}
 function updateHud(dt) {
   hudT += dt; if (hudT < (LOWQ ? 1 / 15 : 1 / 30)) return; hudT = 0;
   const m = S.mission;
@@ -2106,6 +2130,7 @@ function updateHud(dt) {
       <div class="m-row m-nav">${eta}</div>`;
     if (html !== lastMission) { $('#missionText').innerHTML = html; lastMission = html; }
   }
+  { const w = whereAmI(S.x, S.z), txt = `📍 ${w.county}${w.town ? ' ' + w.town : ''}`; if (txt !== S.locTxt) { $('#locChip').textContent = txt; if (S.locCounty && S.locCounty !== w.county && S.mode === 'drive') toast(`歡迎進入 ${w.county}`, 1800); S.locTxt = txt; S.locCounty = w.county; } }
   if (S.hint !== lastHint) { lastHint = S.hint; $('#hintBar').textContent = S.hint; $('#hintBar').classList.toggle('hidden', !S.hint); }
   $('#navSign').classList.toggle('hidden', !m); $('#mission').classList.toggle('hidden', !m);
   const tons = cargoTons();
