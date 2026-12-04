@@ -37,8 +37,8 @@ export function createNet(hooks) {
   const wire = (m) => (m.c ? { ...m, c: hooks.slim(m.c) } : m); // 車子只送跟原廠不一樣的（PeerJS 一則上限約 16KB）
   const put = (c, m) => { try { if (c && c.open) c.send(wire(m)); } catch (e) { /* 剛好斷線 */ } };
   const toAll = (m, except = 0) => { for (const [id, c] of conns) if (id !== except) put(c, m); };
-  const cleanInfo = (m) => ({ n: cleanNick(m.n) || '司機', c: hooks.sanitize(m.c), t: TRAILERS.includes(m.t) ? m.t : 'box', l: !!m.l });
-  const myInfo = () => { const i = hooks.getInfo(); return { n: cleanNick(hooks.getNick()) || '司機', c: i.c, t: i.t, l: i.l }; };
+  const cleanInfo = (m) => ({ n: cleanNick(m.n) || '司機', c: hooks.sanitize(m.c), t: TRAILERS.includes(m.t) ? m.t : 'box', l: !!m.l, g: typeof m.g === 'string' && /^[a-z]{1,12}$/.test(m.g) ? m.g : '' }); // v78：g＝在哪個縣市
+  const myInfo = () => { const i = hooks.getInfo(); return { n: cleanNick(hooks.getNick()) || '司機', c: i.c, t: i.t, l: i.l, g: i.g }; };
   const addPlayer = (id, info) => { const old = N.players.get(id), p = old || { id, buf: [], at: performance.now() }; Object.assign(p, info, { color: PCOLORS[(id - 1) % PCOLORS.length] }); N.players.set(id, p); if (old) hooks.onInfo(p); else hooks.onJoin(p); hooks.onStatus(N); return p; };
   const dropPlayer = (id, why) => { const p = N.players.get(id); if (!p) return; N.players.delete(id); hooks.onLeave(p, why); hooks.onStatus(N); };
   const gotState = (id, d) => { const p = N.players.get(id), s = cleanState(d); if (!p || !s) return null; p.at = performance.now(); p.buf.push({ t: p.at, d: s }); if (p.buf.length > 24) p.buf.splice(0, p.buf.length - 24); return s; };
@@ -85,7 +85,7 @@ export function createNet(hooks) {
         for (let k = 2; k <= MAX_PLAYERS; k++) if (!conns.has(k)) { id = k; break; }
         clearTimeout(kick); const info = cleanInfo(m); conns.set(id, c);
         put(c, { k: 'wel', id, env: hooks.getEnv() }); put(c, { k: 'in', id: 1, ...myInfo() });
-        for (const p of N.players.values()) put(c, { k: 'in', id: p.id, n: p.n, c: p.c, t: p.t, l: p.l }); // 一個人一則，全部包一起會超過上限
+        for (const p of N.players.values()) put(c, { k: 'in', id: p.id, n: p.n, c: p.c, t: p.t, l: p.l, g: p.g }); // 一個人一則，全部包一起會超過上限
         toAll({ k: 'in', id, ...info }, id); addPlayer(id, info); return;
       }
       if (conns.get(id) !== c) return;

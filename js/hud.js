@@ -152,9 +152,9 @@ export function drawWorldMap(cv, st, view) {
     ctx.beginPath(); TAIWAN_OUTLINE.forEach(([lo, la], i) => { const [x, y] = P(lo, la); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.closePath(); ctx.fillStyle = '#26342a'; ctx.fill(); ctx.strokeStyle = '#6f8a74'; ctx.stroke();
     for (const fw of FREEWAYS) { ctx.strokeStyle = fw.color; ctx.lineWidth = 1.6 * dpr; ctx.beginPath(); fw.via.forEach(([lo, la], i) => { const [x, y] = P(lo, la); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); }
     ctx.font = `${Math.round(9 * dpr)}px sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    for (const r of REGIONS) { const [x, y] = P(r.lon, r.lat); ctx.fillStyle = r.open ? '#ff9f1c' : '#5d6b75'; ctx.beginPath(); ctx.arc(x, y, (r.open ? 4.5 : 2.5) * dpr, 0, Math.PI * 2); ctx.fill(); if (r.open || ['taipei', 'kaohsiung', 'hualien', 'tainan'].includes(r.id)) { ctx.fillStyle = r.open ? '#ffd27a' : '#93a1ae'; ctx.fillText(r.name, x + 6 * dpr, y); } }
+    for (const r of REGIONS) { const [x, y] = P(r.lon, r.lat); ctx.fillStyle = r.here ? '#ff9f1c' : '#7fb3d9'; ctx.beginPath(); ctx.arc(x, y, (r.here ? 5 : 2.6) * dpr, 0, Math.PI * 2); ctx.fill(); if (r.here || ['taipei', 'kaohsiung', 'hualien', 'tainan'].includes(r.id)) { ctx.fillStyle = r.here ? '#ffd27a' : '#b8c6d2'; ctx.fillText(r.name, x + 6 * dpr, y); } } // v78：橘色＝目前所在縣市
     ctx.fillStyle = '#e8edf2'; ctx.font = `bold ${Math.round(11 * dpr)}px sans-serif`; ctx.fillText('台灣路網', ix + 10 * dpr, iy + 13 * dpr);
-    ctx.fillStyle = '#93a1ae'; ctx.font = `${Math.round(9 * dpr)}px sans-serif`; ctx.fillText('● 開放　● 建置中', ix + 66 * dpr, iy + 13 * dpr); }
+    ctx.fillStyle = '#93a1ae'; ctx.font = `${Math.round(9 * dpr)}px sans-serif`; ctx.fillText('● 目前　● 可前往', ix + 66 * dpr, iy + 13 * dpr); }
   // 比例尺
   const meters = [50, 100, 200, 500, 1000, 2000].find((m) => m * k > 80 * dpr) || 2000;
   const bx = 20 * dpr, by = H - 60 * dpr;

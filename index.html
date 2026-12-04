@@ -113,9 +113,13 @@
 <div id="mapPanel" class="hidden">
   <canvas id="worldMap"></canvas>
   <div class="wm-bar"><b>🗺 世界地圖</b><span id="wmInfo"></span>
-    <button id="wmFollow">📍 我的位置</button><button id="wmIn">＋</button><button id="wmOut">－</button><button id="wmClose">✕ 關閉（M）</button></div>
+    <button id="wmTravel">🛣 換縣市</button><button id="wmFollow">📍 我的位置</button><button id="wmIn">＋</button><button id="wmOut">－</button><button id="wmClose">✕ 關閉（M）</button></div>
   <div class="wm-legend"><span class="lg-route">導航路線</span><span class="lg-hw">國道</span><span class="lg-el">高架／匝道</span><span class="lg-dp">物流點</span>　拖曳移動、滾輪縮放</div>
 </div>
+
+<!-- v78：換縣市 -->
+<div id="regionPanel" class="hidden"><div id="regionBody"></div></div>
+<div id="travelCover" class="hidden"><div><b id="travelTo"></b><small>國道行駛中…</small></div></div>
 
 <!-- v28：接單板／送貨收據 -->
 <div id="jobPanel" class="hidden"><div id="jobBody"></div></div>

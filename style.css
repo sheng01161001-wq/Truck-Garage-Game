@@ -552,3 +552,18 @@ body:not(.touch).cab-view #cabInfo { display: none; } /* 電腦看得清楚車�
 /* v76：左上目前位置 */
 #locChip { margin-top: 6px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
 body.touch #locChip { font-size: 12px; padding: 3px 8px; max-width: 100px; margin-top: 4px; }
+
+/* v78：換縣市 */
+#regionPanel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 31; width: min(760px, 96vw); max-height: 90vh; overflow: auto; background: rgba(12,16,22,.97); border: 1px solid rgba(255,255,255,.15); border-radius: 16px; padding: 14px 16px; color: #fff; box-shadow: 0 18px 60px rgba(0,0,0,.6); -webkit-overflow-scrolling: touch; }
+#regionPanel.hidden, #travelCover.hidden { display: none; }
+.rg-note { font-size: 14px; color: #c9d3dc; margin: 4px 0 10px; }
+.rg-note.warn { color: #ffcf7a; }
+.rg-area { margin: 10px 0 4px; font-size: 13px; color: #8fa3b5; font-weight: 700; }
+.rg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.rg-grid button { background: #1e3a2a; color: #fff; border: 1px solid #2f6b47; border-radius: 12px; padding: 10px 6px; font-size: 16px; font-weight: 800; cursor: pointer; }
+.rg-grid button small { display: block; font-size: 11px; font-weight: 400; color: #a8c7b4; margin-top: 2px; }
+.rg-grid button.here { background: #5a3f12; border-color: #ff9f1c; cursor: default; }
+.rg-grid button:disabled:not(.here) { opacity: .45; cursor: not-allowed; }
+.rg-go { margin-top: 12px; width: 100%; background: #263241; color: #fff; border: 0; border-radius: 12px; padding: 12px; font-size: 16px; cursor: pointer; }
+#travelCover { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 40%, #1b5e20, #08110b 70%); color: #fff; text-align: center; }
+#travelCover b { display: block; font-size: 34px; letter-spacing: 2px; } #travelCover small { display: block; margin-top: 10px; font-size: 16px; color: #b9d8c0; }

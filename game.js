@@ -34,9 +34,10 @@ import { clamp, wrapAngle } from './js/util.js';
 import { structHeights, deckBlocked } from './js/elevated.js';
 import { roadSpots } from './js/roadnet.js';
 import { CITY_SIZE, LEN as HW_LEN } from './js/highway.js';
+import { COUNTIES, COUNTY, COUNTY_IDS, IS_TAICHUNG, BORDER_S } from './js/regions.js';
 import { groundAt, surfaceY, hwPen, hwAt, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v77';
+const VERSION = 'v78';
 const GARAGE_QUIET = 0.3; // v75：不在開車（改裝廠、主選單、暫停）時引擎聲只剩 3 成
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -265,6 +266,7 @@ function loadSave() {
     if (Number.isFinite(s.odo)) out.odo = Math.max(0, s.odo);
     if (Number.isFinite(s.loan)) out.loan = clamp(Math.round(s.loan), 0, 50000);
     if (Number.isFinite(s.xp)) out.xp = Math.max(0, Math.round(s.xp));
+    if (COUNTY_IDS.includes(s.region)) out.region = s.region; // v78：現在在哪個縣市
     // v44：上次開到哪裡、手上的任務、拖車接了沒（重新打開遊戲接著開）
     if (s.run && typeof s.run === 'object' && Number.isFinite(s.run.x) && Number.isFinite(s.run.z) && Number.isFinite(s.run.h)) {
       const m = s.run.mission, okM = m && typeof m === 'object' && Number.isInteger(m.from) && Number.isInteger(m.to) && m.from < DEPOTS.length && m.to < DEPOTS.length && ['pickup', 'deliver'].includes(m.stage) && typeof m.cargo === 'string';
@@ -712,6 +714,7 @@ window.addEventListener('keydown', (e) => {
   // v33：地圖、選單（開著時遊戲暫停）
   if (e.code === 'KeyM' && !e.repeat && S.mode !== 'garage') { toggleMap(); e.preventDefault(); return; }
   if (e.code === 'Escape' && !e.repeat) {
+    if (!$('#regionPanel').classList.contains('hidden')) { closeRegionPicker(); return; }
     if (!$('#mapPanel').classList.contains('hidden')) { toggleMap(false); return; }
     if (!$('#jobPanel').classList.contains('hidden')) { closeJobBoard(); return; }
     if (!$('#menuPanel').classList.contains('hidden')) { closeMenu(); return; }
@@ -2096,13 +2099,49 @@ function navInfo(route) {
 // v76：目前在哪個縣市、區（顯示在左上，換縣市時跳提示）
 function whereAmI(x, z) {
   if (!inCity(x, z)) {
-    if (x < -CITY_SIZE) return { county: '台中市', town: '台中港外海' };
+    if (x < -CITY_SIZE) return { county: COUNTY.name, town: '外海' };
     const h = hwProject(x, z);
+    if (!IS_TAICHUNG) return Math.abs(h.o) < 40 && h.s > 0 && h.s <= HW_LEN - 90 ? { county: COUNTY.name, town: COUNTY.fw } : { county: COUNTY.name, town: x > CITY_SIZE ? COUNTY.mtn : '' };
     if (Math.abs(h.o) < 40 && h.s > 0) return h.s > HW_LEN * 0.45 ? { county: '南投縣', town: h.s > HW_LEN - 90 ? '國姓鄉 林場' : '國道3號 山區' } : { county: '台中市', town: '國道3號' };
     return x > CITY_SIZE ? { county: '南投縣', town: '山區' } : { county: '台中市', town: '' };
   }
-  for (const d of DISTRICTS) if (((x - d.x) / d.rx) ** 2 + ((z - d.z) / d.rz) ** 2 <= 1) return { county: d.county || '台中市', town: d.town || d.short };
-  return { county: '台中市', town: '' };
+  for (const d of DISTRICTS) if (((x - d.x) / d.rx) ** 2 + ((z - d.z) / d.rz) ** 2 <= 1) return { county: d.county || COUNTY.name, town: d.town || d.short };
+  return { county: COUNTY.name, town: '' };
+}
+// v78：國道「縣市交界」：往東開過去跳出選縣市；世界地圖也可以直接換
+function borderCheck() {
+  if (S.mode !== 'drive' || inCity(S.x, S.z)) { if (S.mode === 'drive') S.borderLatch = false; return; }
+  const h = hwProject(S.x, S.z), d = Math.abs(h.s - BORDER_S);
+  if (d > 30 || Math.abs(h.o) > 16) { S.borderLatch = false; return; }
+  const east = Math.cos(S.heading - hwAt(h.s).hd) > 0.3 && S.v > 1;
+  if (d < 6 && east && !S.borderLatch) { S.borderLatch = true; openRegionPicker(true); }
+}
+function openRegionPicker(atBorder = false) {
+  const m = S.mission, busy = !!(m && m.stage === 'deliver'), area = ['北部', '中部', '南部', '東部'];
+  let h = `<div class="jb-head"><span>🛣 ${atBorder ? '縣市交界：要去哪裡？' : '換縣市'}</span><button id="rgClose">${atBorder ? '繼續往前' : '關閉'}</button></div>`;
+  h += `<div class="rg-note">現在在 <b>${COUNTY.name}</b>。選一個縣市，卡車會從那邊的國道開進市區（不用錢）。</div>`;
+  if (busy) h += '<div class="rg-note warn">⚠️ 車上有貨，先送到目的地才能換縣市</div>';
+  else if (m) h += '<div class="rg-note warn">目前的訂單還沒裝貨，換縣市會取消這張訂單</div>';
+  for (const a of area) h += `<div class="rg-area">${a}</div><div class="rg-grid">${COUNTIES.filter((c) => c.area === a).map((c) => c === COUNTY ? `<button class="here" disabled>${c.short}<small>現在在這</small></button>` : `<button data-rg="${c.id}" ${busy ? 'disabled' : ''}>${c.short}<small>${escapeHtml(c.mtn)}</small></button>`).join('')}</div>`;
+  if (atBorder) h += `<button class="rg-go" id="rgStay">繼續往前開（往 ${escapeHtml(COUNTY.mtn)}）</button>`;
+  $('#regionBody').innerHTML = h; $('#regionPanel').classList.remove('hidden'); releaseAll(); Snd.click();
+}
+function closeRegionPicker() { $('#regionPanel').classList.add('hidden'); }
+$('#regionBody').addEventListener('click', (e) => {
+  if (e.target.closest('#rgClose') || e.target.closest('#rgStay')) { closeRegionPicker(); return; }
+  const b = e.target.closest('[data-rg]'); if (b) travelTo(b.dataset.rg);
+});
+function travelTo(id) {
+  const K = COUNTIES.find((c) => c.id === id); if (!K || K === COUNTY) return;
+  if (S.mission && S.mission.stage === 'deliver') { toast('車上有貨，先送到目的地才能換縣市', 2000); return; }
+  const P = hwAt(BORDER_S - 20, -3.5); // 到了新的縣市：在國道西行車道，往市區開
+  save.region = id; S.mission = null; S.coupled = false; S.parked = null; S.pendingPark = null;
+  save.run = { x: P.x, z: P.z, y: P.y, h: P.hd + Math.PI, coupled: false, mission: null, parked: null };
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { save.region = COUNTY.id; toast('存檔失敗，沒辦法換縣市', 2000); return; }
+  try { sessionStorage.setItem('xcTravel', '1'); } catch (e) { /* 不能自動開車也沒關係 */ }
+  closeRegionPicker(); toggleMap(false);
+  $('#travelTo').textContent = `🛣 前往 ${K.name}`; $('#travelCover').classList.remove('hidden'); Snd.buy();
+  setTimeout(() => { const u = new URL(location.href); u.searchParams.delete('region'); location.replace(u.toString()); }, 900);
 }
 function updateHud(dt) {
   hudT += dt; if (hudT < (LOWQ ? 1 / 15 : 1 / 30)) return; hudT = 0;
@@ -2122,7 +2161,7 @@ function updateHud(dt) {
     S.navText = nav.text;
     const etaS = Math.round(S.route.len / Math.max(Math.abs(S.v), S.route.len > 1500 ? 16 : 10));
     const viaHw = S.route.pts.some((p) => !inCity(p.x, p.z));
-    const eta = `預計 ${Math.floor(etaS / 60)}:${String(etaS % 60).padStart(2, '0')} 到${viaHw ? '　經國道3號' : ''}`;
+    const eta = `預計 ${Math.floor(etaS / 60)}:${String(etaS % 60).padStart(2, '0')} 到${viaHw ? '　經' + COUNTY.fw : ''}`;
     const navHtml = `<b>${(nav.text || '沿路線開').replace(/^[↰↱⬆]\s*/, '')}</b><small>往 ${escapeHtml(d.name)}　${km}</small>`; // v50：上方綠色路牌
     if (navHtml !== lastNav) { $('#navText').innerHTML = navHtml; lastNav = navHtml; }
     const html = `<div class="m-title">${m.stage === 'pickup' ? '① 去接拖車' : '② 送貨中'}　${m.cargo} <small>${m.tons} 噸</small> <small class="m-contract">${m.contractType || '一般貨運'}</small></div>
@@ -2131,6 +2170,7 @@ function updateHud(dt) {
       <div class="m-row m-nav">${eta}</div>`;
     if (html !== lastMission) { $('#missionText').innerHTML = html; lastMission = html; }
   }
+  borderCheck();
   { const w = whereAmI(S.x, S.z), txt = `📍 ${w.county}${w.town ? ' ' + w.town : ''}`; if (txt !== S.locTxt) { $('#locChip').textContent = txt; if (S.locCounty && S.locCounty !== w.county && S.mode === 'drive') toast(`歡迎進入 ${w.county}`, 1800); S.locTxt = txt; S.locCounty = w.county; } }
   if (S.hint !== lastHint) { lastHint = S.hint; $('#hintBar').textContent = S.hint; $('#hintBar').classList.toggle('hidden', !S.hint); }
   $('#navSign').classList.toggle('hidden', !m); $('#mission').classList.toggle('hidden', !m);
@@ -2157,7 +2197,7 @@ const r3 = (v) => Math.round(v * 1000) / 1000;
 const remotes = createRemotes(scene, LOWQ || IS_TOUCH);
 const net = createNet({
   getNick: () => save.settings.nick || '', sanitize: netSanitize, slim: netSlim,
-  getInfo: () => ({ c: netCfg(), t: curTrailer(), l: !!(S.mission && S.mission.stage === 'deliver') }),
+  getInfo: () => ({ c: netCfg(), t: curTrailer(), l: !!(S.mission && S.mission.stage === 'deliver'), g: COUNTY.id }),
   getState: () => {
     let f = 0; const on = (k, v) => { if (v) f |= FLAG[k]; };
     on('lights', S.lights); on('high', S.highBeam); on('brake', input.down && S.gear > 0); on('indL', S.ind === 'L' || S.ind === 'H'); on('indR', S.ind === 'R' || S.ind === 'H'); on('rev', S.gear < 0); on('coupled', S.coupled); on('away', S.mode !== 'drive'); on('roll', S.rollover);
@@ -2388,7 +2428,7 @@ function frame(dt) {
   S.time += dt;
   if (S.hornT > 0) S.hornT -= dt;
   if (S.pendingPark && (!S.parked || Math.hypot(S.x - S.parked.x, S.z - S.parked.z) > 70)) { S.parked = S.pendingPark; S.pendingPark = null; }
-  S.paused = S.mode === 'drive' && (!$('#menuPanel').classList.contains('hidden') || !$('#mapPanel').classList.contains('hidden'));
+  S.paused = S.mode === 'drive' && (!$('#menuPanel').classList.contains('hidden') || !$('#mapPanel').classList.contains('hidden') || !$('#regionPanel').classList.contains('hidden'));
   if (S.paused) { releaseAll(); if (!$('#mapPanel').classList.contains('hidden')) renderMap(); }
   if (S.mode === 'drive' && !S.paused) {
     // v40：物理用固定步長（每秒 120 次），畫面快慢不影響開車手感
@@ -2480,8 +2520,8 @@ const ACH = [
   { id: 'ten', ic: '📦', n: '小小運輸員', d: '送貨 10 趟', rw: 300, ok: () => save.deliveries >= 10 },
   { id: 'fifty', ic: '🏅', n: '運輸達人', d: '送貨 50 趟', rw: 1200, ok: () => save.deliveries >= 50 },
   { id: 'star5', ic: '⭐', n: '五星司機', d: '拿到一次五顆星評價', rw: 200, ok: () => save.flags?.star5 },
-  { id: 'lumber', ic: '🌲', n: '上山送貨', d: '把貨送到南投林場（要過收費站和隧道）', rw: 300, ok: () => save.flags?.lumber },
-  { id: 'quay', ic: '⚓', n: '港口卡車', d: '把貨送到台中港貨櫃中心', rw: 200, ok: () => save.flags?.quay },
+  { id: 'lumber', ic: '🌲', n: '上山送貨', d: '把貨送到國道盡頭山上的送貨點（要過收費站和隧道）', rw: 300, ok: () => save.flags?.lumber },
+  { id: 'quay', ic: '⚓', n: '港口卡車', d: '把貨送到港口的貨櫃中心', rw: 200, ok: () => save.flags?.quay },
   { id: 'heavy', ic: '🏋️', n: '大力士', d: '載 24 噸以上送達', rw: 250, ok: () => save.flags?.heavy },
   { id: 'night', ic: '🌙', n: '夜班司機', d: '晚上送達一趟', rw: 200, ok: () => save.flags?.night },
   { id: 'snow', ic: '❄️', n: '雪地老手', d: '下雪天送達一趟', rw: 300, ok: () => save.flags?.snow },
@@ -2847,6 +2887,17 @@ function startDriving(tutorial = false) {
   else toast('沿著橘色導航線去載貨！', 2500);
 }
 $('#startBtn').onclick = () => startDriving();
+// v78：剛換縣市：載入好就直接開車（不用再按開始）
+try {
+  if (sessionStorage.getItem('xcTravel')) {
+    sessionStorage.removeItem('xcTravel');
+    $('#travelTo').textContent = `🛣 前往 ${COUNTY.name}`; $('#travelCover').classList.remove('hidden');
+    const t0 = Date.now(), iv = setInterval(() => {
+      if (!$('#startBtn').disabled) { clearInterval(iv); $('#travelCover').classList.add('hidden'); if (startDriving() !== false) setTimeout(() => toast(`🛣 歡迎來到 ${COUNTY.name}！`, 2600), 600); }
+      else if (Date.now() - t0 > 60000) { clearInterval(iv); $('#travelCover').classList.add('hidden'); }
+    }, 300);
+  }
+} catch (e) { /* 不能用 sessionStorage */ }
 // v33：主選單 9 項
 const hasProgress = save.deliveries > 0 || save.owned.length > 0 || (save.odo || 0) > 200;
 if (hasProgress) $('#startBtn').innerHTML = '<b>開始駕駛</b><small>接著上次的位置</small>';
@@ -2898,5 +2949,6 @@ $('#wmIn').onclick = () => { WMV.scale = clamp(WMV.scale * 1.4, WMV.min, WMV.max
 $('#wmOut').onclick = () => { WMV.scale = clamp(WMV.scale / 1.4, WMV.min, WMV.max); renderMap(); };
 $('#wmFollow').onclick = () => { WMV.follow = true; renderMap(); };
 $('#wmClose').onclick = () => toggleMap(false);
+$('#wmTravel').onclick = () => { toggleMap(false); openRegionPicker(false); };
 renderTitleStats();
 requestAnimationFrame(loop);

@@ -1,6 +1,7 @@
 // v68 一起玩：畫出其他玩家的卡車（含顏色、貼紙、文字）、頭上的名字和表情
 // v69（10 人）：近的幾台畫完整、其他用輕量車、太遠只留名字；一次只做一台；名字牌不疊在一起
 import * as THREE from 'three';
+import { COUNTY } from './regions.js';
 import { buildRig, setTruckLights } from './truck.js';
 import { tickExtras } from './extras.js';
 import { buildProxy } from './proxyTruck.js';
@@ -88,7 +89,7 @@ export function createRemotes(scene, low = false) {
       for (const r of list.values()) {
         const s = net.sample(r.p), f = s ? s[10] : 0; r.s = s; r.away = !s || !!(f & FLAG.away);
         if (r.emoteT > 0) { r.emoteT -= dt; if (r.emoteT <= 0) { r.emote = ''; label(r, r.p); } }
-        if (!show || r.away) { hide(r.rig); hide(r.lite); r.spr.visible = false; r.full = false; continue; }
+        if (!show || r.away || (r.p.g && r.p.g !== COUNTY.id)) { hide(r.rig); hide(r.lite); r.spr.visible = false; r.full = false; continue; } // v78：在別的縣市的人看不到
         r.d = Math.hypot(cam.position.x - s[0], cam.position.z - s[2]); shown.push(r);
       }
       shown.sort((a, b) => a.d - b.d);

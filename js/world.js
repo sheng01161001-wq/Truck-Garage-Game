@@ -15,6 +15,7 @@ import { initScenery, setSceneryNight, place, scatter, has, sizeOf } from './sce
 import { buildTrees } from './trees.js';
 import { terrainMat as groundTex, roadWear, roadDecals } from './terrain.js';
 import { buildGrass } from './grass.js';
+import { COUNTY, IS_TAICHUNG } from './regions.js';
 
 export const ROADS = [-400, -240, -80, 80, 240, 400];
 export const ROAD_W = 14;
@@ -51,6 +52,15 @@ export const GARAGE_BLD = { x: 122, z: -34 };
 export const SPAWN = { x: 80 - 3.5, z: -30, heading: 0 };
 export const SHOWROOM = { x: 0, y: -400, z: 0 };
 
+// v78：不是台中時，把區域、送貨點的名字換成這個縣市的（位置、種類不變）
+if (!IS_TAICHUNG) {
+  const K = COUNTY, D = (i, name, short, town) => Object.assign(DISTRICTS[i], { name, short, county: K.name, town });
+  D(0, `${K.short}市區`, '市區', K.center); D(1, `${K.port}區`, K.port, K.port); D(2, K.ind, '工業區', K.ind); D(3, `${K.farm}農業區`, '農業區', K.farm);
+  D(4, `${K.short}山區`, '山區', K.mtn); D(5, `${K.sw}轉運區`, K.sw, K.sw); D(6, `${K.n}倉儲區`, K.n, K.n); D(7, `${K.e}冷鏈區`, K.e, K.e); D(8, `${K.s}物流區`, K.s, K.s);
+  const P = (i, name, emoji) => Object.assign(DEPOTS[i], { name, emoji });
+  P(0, K.port, '🚢'); P(1, `${K.farm}農會`, '🌾'); P(2, K.ind, '🏭'); P(3, `${K.center}量販店`, '🛒'); P(4, `${K.sw}建材行`, '🧱'); P(5, K.shop, K.shopIc); P(6, K.snack, K.snackIc);
+  P(7, `${K.sw}轉運站`, '📦'); P(8, `${K.n}倉庫`, '🏬'); P(9, `${K.e}冷鏈倉`, '❄️'); P(10, `${K.s}物流中心`, '🚚'); P(11, `${K.port}貨櫃中心`, '⚓');
+}
 const N = makeNoise(42);
 export const heightAt = naturalHeight;
 const cGrass = new THREE.Color(0x56703a), cForest = new THREE.Color(0x2f4a2a), cRock = new THREE.Color(0x6f6a62), cSnow = new THREE.Color(0xeef2f5);
@@ -219,7 +229,7 @@ function mesh(geo, mat, x, y, z, parent, { cast = true, recv = true, ry = 0 } = 
 
 export function buildWorld(scene, quality, low = false, real = null) { // real＝{ grass, rad }：HIGH／ULTRA 的寫實地表 // low＝LOW 畫質（手機）
   const root = new THREE.Group(); scene.add(root);
-  const R = rng(2024); worldRoot = root; setLowTex(quality === 'low' && low);
+  const R = rng(IS_TAICHUNG ? 2024 : 2024 + [...COUNTY.id].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) % 100000); worldRoot = root; // v78：每個縣市街景排法不一樣 setLowTex(quality === 'low' && low);
   initScenery({ low, addSnow, night: (mat, on) => nightMats.push({ mat, on }) });
   const conts = [], CCOL = ['#b03a2e', '#1f618d', '#239b56', '#d4ac0d', '#7d3c98', '#ca6f1e', '#566573', '#cfd3d6', '#8c5a3c'].map((c) => new THREE.Color(c)); // v47：貨櫃最後一次放（InstancedMesh）
   const cont = (x, y, z, ry = 0) => conts.push({ x, y, z, ry, color: CCOL[Math.floor(R() * CCOL.length)] });
@@ -294,6 +304,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     { text: 'TAIPING COLD CHAIN  太平冷鏈區', x: 452, z: 150, ry: Math.PI / 2, color: '#286f86' },
     { text: 'WURI LOGISTICS  烏日物流區', x: 150, z: 452, ry: Math.PI, color: '#80652d' },
   ];
+  if (!IS_TAICHUNG) [0, 1, 2, 3, 5, 6, 7, 8].forEach((di, i) => { signEntries[i].text = `${COUNTY.name}  ${DISTRICTS[di].name}`; }); // v78
   const signPostMat = stdMat({ color: 0x777d82, roughness: 0.55, metalness: 0.65 });
   for (const entry of signEntries) {
     const tex = canvasTex(768, 192, (ctx, w, h) => {
@@ -537,7 +548,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
         mesh(cg, ctex[Math.floor(R() * cc.length)], -490, 13, cz, root).rotation.y = Math.PI / 2;
       }
       }
-      const bt = boardTex('⚓ 台中港貨櫃中心', '#0d47a1', '#ffffff', 1024, 160);
+      const bt = boardTex('⚓ ' + DEPOTS[11].name, '#0d47a1', '#ffffff', 1024, 160);
       const bm = stdMat({ map: bt, emissiveMap: bt, emissive: 0xffffff, emissiveIntensity: 0.15 }); nightMats.push({ mat: bm, on: 1.3 });
       const sg = new THREE.Group(); sg.position.set(-412, 0, 146); sg.rotation.y = Math.PI / 2; root.add(sg);
       mesh(new THREE.BoxGeometry(8, 1.4, 0.15), bm, 0, 4.4, 0, sg); for (const px of [-3, 3]) mesh(new THREE.CylinderGeometry(0.1, 0.12, 4.4, 8), stdMat({ color: 0x8a9096 }), px, 2.2, 0, sg);
@@ -657,11 +668,37 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
   // 改裝廠（車庫外觀）
   shed(GARAGE_BLD.x, GARAGE_BLD.z, 16, 9, 20, '#3d4a57', -Math.PI / 2, '🔧 XC卡車改裝廠', '#1d3557');
 
+  // ---------- v78：大都市的地標大樓（台北、高雄） ----------
+  const ST = COUNTY.style, METRO = ST === 'metro', RURAL = ST === 'rural', TOWN = ST === 'town';
+  if (METRO) {
+    const spot = [[160, -160], [-160, -160], [160, 160], [-160, 160], [0, -160]].find(([x, z]) => free(x, z, 40, 40, 2));
+    if (spot) {
+      const [lx, lz] = spot, glass = stdMat({ color: 0x5f8fa6, roughness: 0.12, metalness: 0.75 }), trim = stdMat({ color: 0x2c3a44, roughness: 0.4, metalness: 0.6 });
+      const lit = stdMat({ color: 0x223, emissive: 0xffd27a, emissiveIntensity: 0, roughness: 0.5 }); nightMats.push({ mat: lit, on: 1.6 });
+      building(lx, lz, 30, 26, 30, 'office'); // 底座
+      if (COUNTY.id === 'kaohsiung') { // 兩隻腳撐起上面的塔
+        for (const s of [-1, 1]) mesh(new THREE.BoxGeometry(9, 90, 22), glass, lx + s * 8, 26 + 45, lz, root);
+        mesh(new THREE.BoxGeometry(28, 10, 24), trim, lx, 120, lz, root);
+        mesh(new THREE.BoxGeometry(16, 60, 16), glass, lx, 155, lz, root); mesh(new THREE.BoxGeometry(17, 1.2, 17), lit, lx, 185.6, lz, root);
+        mesh(new THREE.CylinderGeometry(0.4, 0.9, 22, 8), trim, lx, 197, lz, root);
+      } else { // 一節一節往上疊（像竹節）
+        let y = 26;
+        mesh(new THREE.BoxGeometry(22, 40, 22), glass, lx, y + 20, lz, root); y += 40;
+        for (let i = 0; i < 8; i++) { const g = new THREE.CylinderGeometry(13.5, 10, 14, 4, 1); g.rotateY(Math.PI / 4); mesh(g, glass, lx, y + 7, lz, root); mesh(new THREE.BoxGeometry(19.5, 0.8, 19.5), i % 2 ? trim : lit, lx, y + 14.2, lz, root); y += 14.6; }
+        mesh(new THREE.BoxGeometry(12, 14, 12), glass, lx, y + 7, lz, root); mesh(new THREE.CylinderGeometry(0.5, 1.4, 40, 8), trim, lx, y + 34, lz, root);
+      }
+      addBox(lx, lz, 30, 30);
+    }
+  }
   // ---------- 隨機大樓 ----------
   let placed = 0, tries = 0;
   if (has('row_a') && has('ind_docks')) {
     // v47：沿街排（正面朝馬路）→ 市區是透天厝、公寓、辦公大樓，郊區是透天厝、廠房
-    const inT = [['row_a', 3], ['row_b', 3], ['row_d', 3], ['apt_balcony', 2], ['apt_corner', 2], ['apt_modern', 1.5], ['off_brick', 1.5], ['off_glass', 1], ['off_fin', 1.5], ['off_terrace', 0.8], ['apt_tower', 0.7]];
+    let inT = [['row_a', 3], ['row_b', 3], ['row_d', 3], ['apt_balcony', 2], ['apt_corner', 2], ['apt_modern', 1.5], ['off_brick', 1.5], ['off_glass', 1], ['off_fin', 1.5], ['off_terrace', 0.8], ['apt_tower', 0.7]];
+    // v78：大都市高樓多、小城鎮少高樓、鄉下幾乎都是透天厝
+    if (METRO) inT = [['row_d', 1], ['apt_balcony', 1.5], ['apt_corner', 1.5], ['apt_modern', 2.5], ['off_brick', 1.5], ['off_glass', 3.5], ['off_fin', 3], ['off_terrace', 1.5], ['apt_tower', 3.5]];
+    else if (TOWN) inT = inT.filter(([n]) => !['off_glass', 'apt_tower'].includes(n));
+    else if (RURAL) inT = [['row_a', 3], ['row_b', 3], ['row_c', 3], ['row_d', 2], ['apt_balcony', 0.8], ['cstore', 1]];
     const outT = [['row_a', 2], ['row_b', 1.6], ['row_c', 2.4], ['row_d', 1], ['apt_gallery', 1], ['cstore', 0.9], ['ind_workshop', 2.4], ['ind_cold', 0.9], ['ind_docks', 1], ['ind_saw', 0.6], ['ind_frame', 1.2]];
     const SC = { apt_tower: 0.72, ind_cold: 0.75, ind_docks: 0.72, ind_saw: 0.75, apt_gallery: 0.85, ind_frame: 0.8 };
     const pick = (T) => { let t = R() * T.reduce((a, b) => a + b[1], 0); for (const [n, w] of T) { t -= w; if (t <= 0) return n; } return T[0][0]; };
@@ -671,10 +708,11 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
       if (!free(cx, cz, sx, sz, margin)) return 0;
       place(root, name, x, 0, z, ry, { sc }); addBox(cx, cz, sx - 0.8, sz - 0.8); placed++; return w;
     };
-    const maxN = low ? 105 : quality === 'low' ? 130 : 185;
+    const maxN = Math.round((low ? 105 : quality === 'low' ? 130 : 185) * (METRO ? 1.15 : RURAL ? 0.6 : TOWN ? 0.85 : 1));
+    const INNER = METRO ? 260 : 170; // 市中心範圍
     for (const line of [-80, 80, -240, 240, -400, 400]) for (const ax of ['z', 'x']) for (const side of [1, -1]) {
       for (let a = -440; a < 440 && placed < maxN;) {
-        const inner = Math.abs(line) < 170 && Math.abs(a) < 175;
+        const inner = Math.abs(line) < INNER && Math.abs(a) < INNER + 5;
         if (R() < (inner ? 0.12 : 0.4)) { a += 14; continue; }
         const name = pick(inner ? inT : outT), sc = SC[name] || 1, w = sizeOf(name).x * sc, off = ROAD_W / 2 + 5.3 + ENV[name].box.max.z * sc, c = line + side * off;
         const ry = ax === 'z' ? (side > 0 ? -Math.PI / 2 : Math.PI / 2) : (side > 0 ? Math.PI : 0);
@@ -684,7 +722,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     }
     // 街廓裡面再補一些
     for (let i = 0; i < 1200 && placed < maxN + 25; i++) {
-      const x = (R() * 2 - 1) * 440, z = (R() * 2 - 1) * 440, inner = Math.max(Math.abs(x), Math.abs(z)) < 170;
+      const x = (R() * 2 - 1) * 440, z = (R() * 2 - 1) * 440, inner = Math.max(Math.abs(x), Math.abs(z)) < INNER;
       put2(pick(inner ? inT : outT), x, z, Math.floor(R() * 4) * Math.PI / 2, 5);
     }
   } else while (placed < 165 && tries < 9000) {
