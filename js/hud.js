@@ -5,8 +5,17 @@ import { clamp, roundRectPath } from './util.js';
 import { PTS as HW_PTS, hwProject, inCity, LEN as HW_LEN, CITY_SIZE } from './highway.js';
 import { netRoute } from './roadnet.js';
 import { STRUCTS } from './elevated.js';
-import { TAIWAN_OUTLINE, REGIONS, FREEWAYS, NB, COUNTY, NORTH_OF, SOUTH_OF, EXIT_Z } from './regions.js';
+import { TAIWAN_OUTLINE, REGIONS, FREEWAYS, NB, COUNTY, NORTH_OF, SOUTH_OF, EXIT_Z, EXIT_N, EXIT_S } from './regions.js';
 import { BASE } from './streets.js';
+// v83：通往外縣市的兩條路（北出口那條、南出口那條）用紫色畫出來
+export const EXIT_COLOR = '#c77dff';
+function drawExitRoads(ctx, lw) {
+  ctx.save(); ctx.strokeStyle = EXIT_COLOR; ctx.lineWidth = lw; ctx.lineCap = 'butt'; ctx.beginPath();
+  if (NORTH_OF) { ctx.moveTo(EXIT_N, 0); ctx.lineTo(EXIT_N, -EXIT_Z - 14); } // 只畫通出口的那一半（另一頭是路障）
+  if (SOUTH_OF) { ctx.moveTo(EXIT_S, 0); ctx.lineTo(EXIT_S, EXIT_Z + 14); }
+  ctx.stroke(); ctx.restore();
+}
+const exitLabels = () => [NORTH_OF && { x: EXIT_N, z: -EXIT_Z + 10, t: `⬆ 往${NORTH_OF.short}` }, SOUTH_OF && { x: EXIT_S, z: EXIT_Z - 10, t: `⬇ 往${SOUTH_OF.short}` }].filter(Boolean);
 // v79：畫路（各縣市自己的街道也畫）
 function drawStreets(ctx) {
   ctx.beginPath();
@@ -61,6 +70,7 @@ export function drawMinimap(cv, st) {
   }
   ctx.strokeStyle = st.night ? '#4a5866' : '#8e979f'; ctx.lineWidth = ROAD_W; ctx.lineCap = 'butt';
   drawStreets(ctx);
+  drawExitRoads(ctx, ROAD_W * 0.75);
   // 高架橋、匝道、環道（淺色、比地面路亮一點）
   ctx.save(); ctx.strokeStyle = st.night ? '#b8c8d8' : '#dce4eb'; ctx.lineJoin = 'round';
   for (const S of STRUCTS) { ctx.lineWidth = S.hw * 1.6; ctx.beginPath(); S.pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.z) : ctx.moveTo(p.x, p.z))); ctx.stroke(); }
@@ -84,6 +94,12 @@ export function drawMinimap(cv, st) {
     if (label) { ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(label, sx, sy - r - 3); }
   };
   for (const dp of DEPOTS) dp === st.target ? null : dot(dp.x, dp.z, dp.color, 4);
+  for (const L of exitLabels()) { // 出口在小地圖上：貼邊顯示「往 X」（看不到出口時也指出方向）
+    let [sx, sy] = toScreen(L.x, L.z); const dx = sx - cx, dy = sy - cy, dd = Math.hypot(dx, dy), R = W / 2 - 16;
+    if (dd > R) { sx = cx + dx / dd * R; sy = cy + dy / dd * R; }
+    ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const tw = ctx.measureText(L.t).width + 8;
+    ctx.fillStyle = 'rgba(70,20,110,.88)'; roundRectPath(ctx, sx - tw / 2, sy - 8, tw, 16, 5); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(L.t, sx, sy);
+  }
   dot(GAS.x, GAS.z, '#c62828', 4, '油');
   dot(GARAGE_BLD.x, GARAGE_BLD.z, '#1d3557', 4, '修');
   if (st.target) dot(st.target.x, st.target.z, Math.sin(st.time * 6) > 0 ? '#ff9f1c' : '#ffd166', 7, st.target.name);
@@ -137,6 +153,7 @@ export function drawWorldMap(cv, st, view) {
   const roadW = Math.max(ROAD_W, 3 / k);
   ctx.strokeStyle = '#7d868e'; ctx.lineWidth = roadW; ctx.lineCap = 'butt';
   drawStreets(ctx);
+  drawExitRoads(ctx, roadW * 0.8);
   ctx.lineJoin = 'round';
   ctx.strokeStyle = '#8fb7e0';
   for (const S of STRUCTS) { ctx.lineWidth = Math.max(S.hw * 1.6, 3 / k); ctx.beginPath(); S.pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.z) : ctx.moveTo(p.x, p.z))); ctx.stroke(); }
@@ -151,7 +168,8 @@ export function drawWorldMap(cv, st, view) {
   // 地名、物流點
   const fs = Math.round(13 * dpr);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  { const [x, y] = toS(-CITY_SIZE + 10, -CITY_SIZE + 30); ctx.textAlign = 'left'; ctx.font = `bold ${Math.round(fs * 1.4)}px sans-serif`; ctx.fillStyle = '#ffd36b'; ctx.fillText(`📍 ${COUNTY.name}`, x, y); ctx.textAlign = 'center'; }
+  for (const L of exitLabels()) { const [x, y] = toS(L.x, L.z); ctx.font = `bold ${Math.round(fs * 1.15)}px sans-serif`; const tw = ctx.measureText(L.t + ' 出口').width + 14 * dpr; ctx.fillStyle = 'rgba(80,24,124,.92)'; roundRectPath(ctx, x - tw / 2, y - fs, tw, fs * 2, 6 * dpr); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(L.t + ' 出口', x, y); }
+  { const [x, y] = toS(CITY_SIZE - 10, -CITY_SIZE + 30); ctx.textAlign = 'right'; /* 放右上，避開北邊出口的標籤 */ ctx.font = `bold ${Math.round(fs * 1.4)}px sans-serif`; ctx.fillStyle = '#ffd36b'; ctx.fillText(`📍 ${COUNTY.name}`, x, y); ctx.textAlign = 'center'; }
   for (const [c, dir] of ghosts) { // 隔壁縣市名字＋出口
     const [x, y] = toS(0, dir * (CITY_SIZE + 160)); ctx.font = `bold ${Math.round(fs * 2)}px sans-serif`; ctx.fillStyle = c.id === st.tc ? 'rgba(255,159,28,.9)' : 'rgba(255,255,255,.45)'; ctx.fillText(`${dir < 0 ? '⬆' : '⬇'} ${c.name}`, x, y);
     ctx.font = `${fs}px sans-serif`; ctx.fillStyle = 'rgba(255,255,255,.4)'; ctx.fillText('開出市區最' + (dir < 0 ? '北' : '南') + '邊的出口就到了', x, y + fs * 2);

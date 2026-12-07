@@ -37,7 +37,7 @@ import { CITY_SIZE, LEN as HW_LEN } from './js/highway.js';
 import { COUNTIES, COUNTY, COUNTY_IDS, IS_TAICHUNG, BORDER_S, NORTH_OF, SOUTH_OF, NB, EXIT_N, EXIT_S, EXIT_Z, setCounty, countyPath, countyById } from './js/regions.js';
 import { groundAt, surfaceY, hwPen, hwAt, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v82';
+const VERSION = 'v83';
 const GARAGE_QUIET = 0.3; // v75：不在開車（改裝廠、主選單、暫停）時引擎聲只剩 3 成
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -1753,8 +1753,8 @@ function drive(dt) {
   const fade = 1 - clamp((S.brakeTemp - (ceramic ? 0.7 : 0.45)) * 0.62, 0, 0.38);
   // v76：甩尾：時速 30 以上重踩煞車又打方向，車尾會滑出去；放開煞車、方向回正就收回來（接拖車時甩得比較小）
   const steerMax = Math.min(0.6 / (1 + Math.abs(S.v) * 0.07), Math.atan(11 * L / Math.max(1, S.v * S.v))); // 這個車速方向盤最多能打多少
-  const driftOn = !rev && S.v > 11 && Math.abs(S.steer) > Math.max(0.05, steerMax * 0.7) && brakePedal > 0.5 && !S.rollover; // 要方向打很多才會甩（一般彎道煞車不會）
-  S.drift = clamp((S.drift || 0) + (driftOn ? dt * 2.2 : -dt * (brakePedal > 0 ? 1.2 : 2.5)), 0, 1);
+  const driftOn = !rev && S.v > 11 && Math.abs(S.steer) > Math.max(0.05, steerMax * 0.65) && brakePedal > 0.5 && !S.rollover; // 要方向打很多才會甩（一般彎道煞車不會）
+  S.drift = clamp((S.drift || 0) + (driftOn ? dt * 6 : -dt * (brakePedal > 0 ? 1.6 : 3.5)), 0, 1); // v83：甩尾反應變快（約 0.17 秒甩滿、放開收得也快）
   let brakeDecel = brakePedal * (ceramic ? 9.6 : 8.6) * grip * (1 - tons / 65) * fade * (1 - 0.6 * S.drift); // 重車煞車距離長：滿載大約是空車的 1.6 倍；v76 煞車力加大；甩尾時輪胎在滑、減速比較少
   if (wrongWay) brakeDecel = Math.max(brakeDecel, accelPedal * 4.6 * grip * (1 - tons / 65));
   if (S.handbrake || springBrake) brakeDecel = Math.max(brakeDecel, 4.5 * grip); // 手煞車／彈簧煞車
@@ -1790,8 +1790,8 @@ function drive(dt) {
   S.yawRate = yawRate; // 翻車、側傾用沒有甩尾的部分（甩尾不會害車子翻）
   if (S.v === 0) { S.drift = 0; S.beta = 0; } // 停下來、回廠、脫困後不要殘留
   const dk = S.drift * (S.coupled ? 0.55 : 1) * Math.min(1, Math.max(0, S.v) / 14);
-  if (dk > 0) { yawRate += Math.sign(S.steer || S.beta || 1) * dk * 0.6; S.v = Math.max(0, S.v - dk * 1.2 * dt); }
-  S.beta = (S.beta || 0) + ((dk > 0.02 ? Math.sign(S.steer || S.beta || 1) * 0.45 * dk : 0) - (S.beta || 0)) * Math.min(1, dt * 3); // 車頭跟實際行進方向的夾角
+  if (dk > 0) { yawRate += Math.sign(S.steer || S.beta || 1) * dk * 0.75; S.v = Math.max(0, S.v - dk * 1.2 * dt); }
+  S.beta = (S.beta || 0) + ((dk > 0.02 ? Math.sign(S.steer || S.beta || 1) * 0.45 * dk : 0) - (S.beta || 0)) * Math.min(1, dt * 8); // 車頭跟實際行進方向的夾角（v83 跟得更快）
   if (S.drift > 0.25 && !S.hint) S.hint = S.coupled ? '🔥 甩尾中！拖車會跟著甩，放開煞車、方向回正就收回來' : '🔥 甩尾中！放開煞車、方向回正就收回來';
   S.heading += yawRate * dt;
   S.x += Math.sin(S.heading - S.beta) * S.v * dt; S.z += Math.cos(S.heading - S.beta) * S.v * dt;
