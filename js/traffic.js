@@ -730,5 +730,12 @@ export function createTraffic(scene, count = 16, hwCount = 4) {
   function setVisible(v) { allCars().forEach((c) => (c.g.visible = v)); for(const item of managedFleet.values()) item.g.visible=v && item.unit && (item.unit.status==='outbound'||item.unit.status==='returning'); }
   // 小地圖用：拋錨／事故車的位置
   function incidents() { return allCars().filter((c) => c.crashT > 0).map((c) => c.g.position); }
-  return { update, circles, positions, setVisible, syncFleet, updateFleet, fleetPositions, fleetObject, crash, launch, incidents, allCars };
+  // v81：換縣市（街道變了）：市區的車全部重新放到新的路上
+  function reshuffle(me) {
+    for (const c of cars) {
+      c.fly = null; c.g.visible = true; c.g.rotation.set(0, c.g.rotation.y, 0);
+      if (!respawnFar(c, me)) { const sp = randomSpot(r, 14), lane = r() < 0.5 ? 0 : 1; Object.assign(c, { axis: sp.axis, line: sp.line, dir: r() < 0.5 ? 1 : -1, s: sp.a + r() * (sp.b - sp.a), turn: null, passed: null, v: 0, stall: 0, lane, lo: LANES[lane], plan: null, crashT: 0 }); }
+    }
+  }
+  return { update, circles, positions, setVisible, syncFleet, updateFleet, fleetPositions, fleetObject, crash, launch, incidents, allCars, reshuffle };
 }

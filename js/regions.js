@@ -44,13 +44,13 @@ export const COUNTIES = [
 ];
 export const COUNTY_IDS = COUNTIES.map((c) => c.id);
 // 現在在哪個縣市：網址 ?region=xxx（測試用）＞存檔的 region＞台中
-export const COUNTY = (() => {
+export let COUNTY = (() => {
   let id = null;
   try { id = new URLSearchParams(location.search).get('region'); } catch (e) { /* 沒有網址 */ }
   if (!COUNTY_IDS.includes(id)) { try { id = (JSON.parse(localStorage.getItem('truckGarage_save_v1') || 'null') || {}).region; } catch (e) { id = null; } }
   return COUNTIES.find((c) => c.id === id) || COUNTIES.find((c) => c.id === 'taichung');
 })();
-export const IS_TAICHUNG = COUNTY.id === 'taichung';
+export let IS_TAICHUNG = COUNTY.id === 'taichung';
 // 縣市交界（國道上過了休息站的地方）：往東開過這裡就可以選要去哪個縣市
 export const BORDER_S = 236;
 export const currentRegion = () => COUNTY;
@@ -62,6 +62,13 @@ export const NB = {}; // { 縣市: { n: 北邊出口通到哪, s: 南邊出口�
 for (const L of [WEST, EAST]) L.forEach((id, i) => { NB[id] = { n: L[i - 1], s: L[i + 1] }; });
 NB.keelung.n = 'yilan'; NB.yilan.n = 'keelung'; NB.pingtung.s = 'taitung'; NB.taitung.s = 'pingtung';
 const byId = (id) => COUNTIES.find((c) => c.id === id);
-export const NORTH_OF = byId(NB[COUNTY.id].n), SOUTH_OF = byId(NB[COUNTY.id].s);
+export let NORTH_OF = byId(NB[COUNTY.id].n), SOUTH_OF = byId(NB[COUNTY.id].s);
+// v81：遊戲中直接換縣市（不重新載入網頁）
+export function setCounty(id) {
+  const c = byId(id); if (!c) return false;
+  COUNTY = c; IS_TAICHUNG = c.id === 'taichung'; NORTH_OF = byId(NB[c.id].n); SOUTH_OF = byId(NB[c.id].s);
+  for (const r of REGIONS) r.here = r.id === c.id;
+  return true;
+}
 // 出地圖的路：北邊走 x=-240 那條、南邊走 x=240 那條（其他路的盡頭是老房子擋住）
 export const EXIT_N = -240, EXIT_S = 240, EXIT_Z = 446;

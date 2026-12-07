@@ -175,4 +175,5 @@ export function roadSpots(p, heading) {
   }
   return out;
 }
+export function resetNet() { NET = null; } // v81：換縣市後路網重算
 export function netForTest() { if (!NET) NET = build(); return NET; }

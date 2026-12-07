@@ -1,7 +1,7 @@
 // XC卡車改裝 v31（寫實版）— 主程式：存檔、操作、重車物理、送貨任務、鏡頭、儀表、改裝車庫
 import * as THREE from 'three';
 import {
-  buildWorld, boxes, DEPOTS, GAS, GARAGE_BLD, SPAWN, SHOWROOM, WORLD, surfaceAt,
+  buildWorld, rebuildWorld, applyCounty, boxes, DEPOTS, GAS, GARAGE_BLD, SPAWN, SHOWROOM, WORLD, surfaceAt,
   setWet, setSnow, setNight, lampPositions, updateTrafficLights, updateWorldAnim, setWorldVisible, SHOWROOM_LAMPS, SHOW_LIGHTS, setShowLight, setShowTheme, ROADS, hasLight, lightState, DISTRICTS,
 } from './js/world.js';
 import { buildRig, setTruckLights, setTruckGLB, setTruckLow } from './js/truck.js';
@@ -32,12 +32,12 @@ import { Snd } from './js/audio.js';
 import { drawCluster, drawDash, drawMinimap, computeRoute, drawWorldMap, mapBounds } from './js/hud.js';
 import { clamp, wrapAngle } from './js/util.js';
 import { structHeights, deckBlocked } from './js/elevated.js';
-import { roadSpots } from './js/roadnet.js';
+import { roadSpots, resetNet } from './js/roadnet.js';
 import { CITY_SIZE, LEN as HW_LEN } from './js/highway.js';
-import { COUNTIES, COUNTY, COUNTY_IDS, IS_TAICHUNG, BORDER_S, NORTH_OF, SOUTH_OF, NB, EXIT_N, EXIT_S, EXIT_Z } from './js/regions.js';
+import { COUNTIES, COUNTY, COUNTY_IDS, IS_TAICHUNG, BORDER_S, NORTH_OF, SOUTH_OF, NB, EXIT_N, EXIT_S, EXIT_Z, setCounty } from './js/regions.js';
 import { groundAt, surfaceY, hwPen, hwAt, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v80';
+const VERSION = 'v81';
 const GARAGE_QUIET = 0.3; // v75：不在開車（改裝廠、主選單、暫停）時引擎聲只剩 3 成
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -2128,8 +2128,9 @@ function edgeCheck() {
   if (S.edgeLatch) return; S.edgeLatch = true;
   // 到了隔壁縣市：從「通回這裡的那個出口」進去（例如往北開→到北邊縣市的南邊入口，往北開進市區）
   const to = n ? NORTH_OF : SOUTH_OF, back = NB[to.id], atS = back.s === COUNTY.id;
-  if (S.mission && S.mission.stage !== 'deliver') toast('換縣市了，還沒裝貨的訂單取消', 2200);
-  travelTo(to.id, atS ? { x: EXIT_S + 3.5, z: EXIT_Z - 26, h: Math.PI } : { x: EXIT_N - 3.5, z: -EXIT_Z + 26, h: 0 });
+  // 車道：相對出口路中線的位置；如果從同一邊進去（屏東↔台東），方向要掉頭、車道左右對調
+  const flip = n !== atS, rel = (S.x - (n ? EXIT_N : EXIT_S)) * (flip ? -1 : 1), turn = flip ? Math.PI : 0;
+  travelTo(to.id, { x: (atS ? EXIT_S : EXIT_N) + rel, z: atS ? EXIT_Z - 18 : -EXIT_Z + 18, h: S.heading + turn, th: S.trailerHeading + turn, v: S.v });
 }
 function openRegionPicker(atBorder = false) {
   const m = S.mission, busy = !!(m && m.stage === 'deliver'), area = ['北部', '中部', '南部', '東部'];
@@ -2146,17 +2147,36 @@ $('#regionBody').addEventListener('click', (e) => {
   if (e.target.closest('#rgClose') || e.target.closest('#rgStay')) { closeRegionPicker(); return; }
   const b = e.target.closest('[data-rg]'); if (b) travelTo(b.dataset.rg);
 });
+// v81：無縫換縣市：不重新載入網頁，原地拆掉舊地圖、蓋新的；從出口開過去的話車速、車道都接著
+let switching = false, skipPerf = 0;
 function travelTo(id, pose = null) {
-  const K = COUNTIES.find((c) => c.id === id); if (!K || K === COUNTY) return;
-  if (S.mission && S.mission.stage === 'deliver') { toast('車上有貨，先送到目的地才能換縣市', 2000); return; }
-  const P = hwAt(BORDER_S - 20, -3.5); // 到了新的縣市：在國道西行車道，往市區開
-  save.region = id; S.mission = null; S.coupled = false; S.parked = null; S.pendingPark = null;
-  save.run = pose ? { x: pose.x, z: pose.z, y: 0, h: pose.h, coupled: false, mission: null, parked: null } : { x: P.x, z: P.z, y: P.y, h: P.hd + Math.PI, coupled: false, mission: null, parked: null };
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { save.region = COUNTY.id; toast('存檔失敗，沒辦法換縣市', 2000); return; }
-  try { sessionStorage.setItem('xcTravel', '1'); } catch (e) { /* 不能自動開車也沒關係 */ }
-  closeRegionPicker(); toggleMap(false);
-  $('#travelTo').textContent = `🛣 前往 ${K.name}`; $('#travelCover').classList.remove('hidden'); Snd.buy();
-  setTimeout(() => { const u = new URL(location.href); u.searchParams.delete('region'); location.replace(u.toString()); }, 900);
+  const K = COUNTIES.find((c) => c.id === id); if (!K || K === COUNTY || switching) return false;
+  if (S.mission && S.mission.stage === 'deliver') { toast('車上有貨，先送到目的地才能換縣市', 2000); return false; }
+  const old = save.region; save.region = id;
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { save.region = old; toast('存檔失敗，沒辦法換縣市', 2000); return false; }
+  switching = true; closeRegionPicker(); toggleMap(false);
+  const dropped = !!S.mission;
+  toast(`🛣 正在進入 ${K.name}…`, 4000);
+  setTimeout(() => switchNow(K, id, pose, dropped), 60); // 先讓提示畫出來再換（換的時候會頓一下）
+  return true;
+}
+function switchNow(K, id, pose, dropped) {
+  const t0 = performance.now();
+  try {
+    setCounty(id); applyCounty(); resetNet(); rebuildWorld();
+    S.mission = null; S.coupled = false; S.parked = null; S.pendingPark = null; S.route = null; S.canCouple = false; rig.setLoaded(false);
+    if (pose) Object.assign(S, { x: pose.x, z: pose.z, heading: pose.h, trailerHeading: pose.th ?? pose.h, v: pose.v || 0, y: groundAt(pose.x, pose.z, null) });
+    else { const P = hwAt(BORDER_S - 20, -3.5); Object.assign(S, { x: P.x, z: P.z, heading: P.hd + Math.PI, trailerHeading: P.hd + Math.PI, v: 0, y: P.y }); } // 選單換的：在國道西行車道，往市區開
+    S.yA = S.y; S.borderLatch = true; S.edgeLatch = true;
+    placeRig(); camInit = false; dayKey = ''; applyEnv(); setShowLight(showL);
+    try { setShowTheme(JSON.parse(S.rigCfg || '{}').theme); } catch (e) { /* 展示間維持原樣 */ }
+    traffic.reshuffle({ x: S.x, z: S.z });
+    if (S.mode !== 'drive' || inGarage()) setWorldVisible(false); // 主選單、改裝廠裡不畫外面
+    save.run = { x: S.x, z: S.z, y: S.y, h: S.heading, coupled: false, mission: null, parked: null }; persist();
+    Snd.buy(); toast(`🛣 歡迎來到 ${K.name}！${dropped ? '（還沒裝貨的訂單取消了）' : ''}`, 2600);
+  } catch (e) { console.error('換縣市失敗', e); toast('換縣市出了問題，重新整理網頁就好', 3000); }
+  switching = false; skipPerf = 3;
+  console.info(`換縣市 ${K.name}：${Math.round(performance.now() - t0)} 毫秒`);
 }
 function updateHud(dt) {
   hudT += dt; if (hudT < (LOWQ ? 1 / 15 : 1 / 30)) return; hudT = 0;
@@ -2435,6 +2455,7 @@ function loop() {
   const raw = clock.getDelta();
   if (!warm) { requestAnimationFrame(loop); return; } // v51：還在準備畫面，先不畫（不然會卡住不動）
   if (document.hidden) wasHidden = true; else if (wasHidden) wasHidden = false; // 切到別的分頁回來那一格不算
+  else if (skipPerf > 0) skipPerf--; // v81：剛換縣市那幾格很久，不算卡（不要因此降畫質）
   else if (raw < 5) perfTick(Math.min(raw, 0.5)); // 一格超過 1 秒也要算進去（越卡越要降）
   frame(Math.min(raw, 0.05));
   requestAnimationFrame(loop);

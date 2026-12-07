@@ -8,7 +8,7 @@ import { rng, makeNoise, clamp, canvasTex, FONT } from './util.js';
 import {
   setLowTex, asphaltTex, noiseBumpTex, concreteTex, grassTex, facadeTex, photoMap, photoDetail, corrugatedTex, boardTex, gravelTex, fieldTex, stripeTex, ledTex, pbrDetail,
 } from './textures.js';
-import { naturalHeight, terrainHeight, buildHighway, LUMBER, nearHighway, inCity, isInterchangeRoad, PIERS, GATES, hwAt, roadY } from './highway.js';
+import { naturalHeight, terrainHeight, buildHighway, LUMBER, nearHighway, inCity, isInterchangeRoad, PIERS, GATES, hwAt, roadY, TUNNEL_LAMPS } from './highway.js';
 import { nearStruct, buildElevated } from './elevated.js';
 import { ENV } from './envLoader.js';
 import { initScenery, setSceneryNight, place, scatter, has, sizeOf } from './scenery.js';
@@ -16,7 +16,7 @@ import { buildTrees } from './trees.js';
 import { terrainMat as groundTex, roadWear, roadDecals } from './terrain.js';
 import { buildGrass } from './grass.js';
 import { COUNTY, IS_TAICHUNG, NORTH_OF, SOUTH_OF, EXIT_N, EXIT_S } from './regions.js';
-import { buildStreets, nearRoad, nearCross, pieces, LINES, allNodes, lineOf, boxNearRoad } from './streets.js';
+import { buildStreets, resetStreets, nearRoad, nearCross, pieces, LINES, allNodes, lineOf, boxNearRoad } from './streets.js';
 
 export const ROADS = [-400, -240, -80, 80, 240, 400];
 export const ROAD_W = 14;
@@ -54,18 +54,20 @@ export const SPAWN = { x: 80 - 3.5, z: -30, heading: 0 };
 export const SHOWROOM = { x: 0, y: -400, z: 0 };
 
 // v78：不是台中時，把區域、送貨點的名字換成這個縣市的（位置、種類不變）
-if (!IS_TAICHUNG) {
+// v81：做成 applyCounty()，遊戲中換縣市時再叫一次（先還原成台中的名字）
+const ORIG = { d: DISTRICTS.map((d) => ({ name: d.name, short: d.short, county: d.county, town: d.town })), p: DEPOTS.map((d) => ({ name: d.name, emoji: d.emoji })) };
+export function applyCounty() {
+  DISTRICTS.forEach((d, i) => Object.assign(d, ORIG.d[i])); DEPOTS.forEach((d, i) => Object.assign(d, ORIG.p[i]));
+  LUMBER.name = COUNTY.mtn; LUMBER.emoji = COUNTY.mtnIc;
+  resetStreets();
+  if (IS_TAICHUNG) return;
   const K = COUNTY, D = (i, name, short, town) => Object.assign(DISTRICTS[i], { name, short, county: K.name, town });
   D(0, `${K.short}市區`, '市區', K.center); D(1, `${K.port}區`, K.port, K.port); D(2, K.ind, '工業區', K.ind); D(3, `${K.farm}農業區`, '農業區', K.farm);
   D(4, `${K.short}山區`, '山區', K.mtn); D(5, `${K.sw}轉運區`, K.sw, K.sw); D(6, `${K.n}倉儲區`, K.n, K.n); D(7, `${K.e}冷鏈區`, K.e, K.e); D(8, `${K.s}物流區`, K.s, K.s);
   const P = (i, name, emoji) => Object.assign(DEPOTS[i], { name, emoji });
   P(0, K.port, '🚢'); P(1, `${K.farm}農會`, '🌾'); P(2, K.ind, '🏭'); P(3, `${K.center}量販店`, '🛒'); P(4, `${K.sw}建材行`, '🧱'); P(5, K.shop, K.shopIc); P(6, K.snack, K.snackIc);
   P(7, `${K.sw}轉運站`, '📦'); P(8, `${K.n}倉庫`, '🏬'); P(9, `${K.e}冷鏈倉`, '❄️'); P(10, `${K.s}物流中心`, '🚚'); P(11, `${K.port}貨櫃中心`, '⚓');
-}
-const N = makeNoise(42);
-export const heightAt = naturalHeight;
-// v79：每個縣市自己的街道（台中維持原樣）。送貨點、加油站、改裝廠、高架橋、港區工業區農業區不開路
-if (!IS_TAICHUNG) {
+  // v79：每個縣市自己的街道（台中維持原樣）。送貨點、加油站、改裝廠、高架橋、港區工業區農業區不開路
   const zones = [1, 2, 3].map((i) => DISTRICTS[i]);
   buildStreets(COUNTY.id, COUNTY.id === 'kaohsiung' ? 'avenue' : COUNTY.style, (x, z) =>
     DEPOTS.some((d) => d.bx !== undefined && (Math.hypot(x - d.bx, z - d.bz) < 48 || Math.hypot(x - d.x, z - d.z) < 24)) ||
@@ -73,6 +75,9 @@ if (!IS_TAICHUNG) {
     (x > 130 && x < 350 && z > 80 && z < 400) || (x > 330 && z > -240 && z < 80) ||
     zones.some((q) => Math.abs(x - q.x) < q.rx * 0.9 && Math.abs(z - q.z) < q.rz * 0.9) || naturalHeight(x, z) > 0.8);
 }
+applyCounty();
+const N = makeNoise(42);
+export const heightAt = naturalHeight;
 const cGrass = new THREE.Color(0x56703a), cForest = new THREE.Color(0x2f4a2a), cRock = new THREE.Color(0x6f6a62), cSnow = new THREE.Color(0xeef2f5);
 function terrainColor(x, z, h, out) {
   const n = N.n2(x / 30, z / 30);
@@ -239,6 +244,7 @@ function mesh(geo, mat, x, y, z, parent, { cast = true, recv = true, ry = 0 } = 
 }
 
 export function buildWorld(scene, quality, low = false, real = null) { // real＝{ grass, rad }：HIGH／ULTRA 的寫實地表 // low＝LOW 畫質（手機）
+  LAST = [scene, quality, low, real];
   const root = new THREE.Group(); scene.add(root);
   const R = rng(IS_TAICHUNG ? 2024 : 2024 + [...COUNTY.id].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) % 100000); worldRoot = root; // v78：每個縣市街景排法不一樣 setLowTex(quality === 'low' && low);
   initScenery({ low, addSnow, night: (mat, on) => nightMats.push({ mat, on }) });
@@ -1097,6 +1103,24 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
   const skip = new Set([showroomG, ...anim.blades, ...anim.smoke, ...puddles, ...GATES.map((g) => g.mesh).filter(Boolean)]);
   batchStatic(root, skip);
   return root;
+}
+// v81：遊戲中換縣市（不重新載入網頁）：拆掉舊的世界、清空這裡記的東西，再用同樣的畫質重蓋一次
+let LAST = null;
+export function rebuildWorld() {
+  if (!LAST || !worldRoot) return null;
+  const keep = new Set(); for (const e of Object.values(ENV)) for (const p of e.parts || []) keep.add(p.geo); // 模型原始形狀共用，不丟
+  const geos = new Set(), mats = new Set();
+  worldRoot.traverse((o) => { if (o.geometry && !keep.has(o.geometry)) geos.add(o.geometry); for (const m of o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []) mats.add(m); });
+  worldRoot.parent && worldRoot.parent.remove(worldRoot);
+  for (const g of geos) g.dispose();
+  for (const m of mats) { for (const v of Object.values(m)) if (v && (v.isCanvasTexture || v.isDataTexture)) v.dispose(); m.dispose(); } // 載入的照片貼圖共用，不丟
+  for (const a of [boxes, YARDS, GRAVEL_ZONES, wetMats, nightMats, lampHeads, SHOWROOM_LAMPS, puddles, anim.blades, anim.smoke, PIERS, TUNNEL_LAMPS]) a.length = 0;
+  tlMats.z = {}; tlMats.x = {}; lampPools = null; anim.sea = null;
+  Object.assign(SHOW, { panel: null, ring: null, accent: null, floor: [], th: null });
+  for (const k of Object.keys(themeG)) delete themeG[k];
+  curTheme = 'std'; worldRoot = null; showroomG = null; hiddenKids = null; REAL = false;
+  for (const g of GATES) g.mesh = null;
+  return buildWorld(...LAST);
 }
 function batchStatic(root, skip) {
   const CELL = 200, buckets = new Map();

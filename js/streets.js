@@ -54,6 +54,11 @@ const STYLE = {
   town: { p: 0.55, q: 0.72, jit: 0.2 },
   rural: { p: 0.5, q: 0.62, jit: 0.24 },
 };
+export function resetStreets() { // v81：換縣市時把加的街道拿掉
+  EXTRA.length = 0;
+  for (let i = LINES.length - 1; i >= 0; i--) if (!LINES[i].base) LINES.splice(i, 1);
+  crossCache.clear();
+}
 export function buildStreets(id, style, avoid) {
   if (!style || !STYLE[style]) return;
   const S = STYLE[style], R = rng([...id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7));
