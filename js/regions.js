@@ -72,3 +72,16 @@ export function setCounty(id) {
 }
 // 出地圖的路：北邊走 x=-240 那條、南邊走 x=240 那條（其他路的盡頭是老房子擋住）
 export const EXIT_N = -240, EXIT_S = 240, EXIT_Z = 446;
+// v82：跨縣市送貨：從 a 開到 b 要經過哪些縣市（每一步走北邊 n 還是南邊 s 的出口）
+export function countyPath(a, b) {
+  if (a === b) return [];
+  const prev = { [a]: null }, q = [a];
+  while (q.length) {
+    const c = q.shift();
+    for (const d of ['n', 's']) { const t = NB[c] && NB[c][d]; if (t && !(t in prev)) { prev[t] = { c, d }; if (t === b) q.length = 0; else q.push(t); } }
+  }
+  if (!(b in prev)) return null;
+  const out = []; for (let t = b; prev[t]; t = prev[t].c) out.unshift({ id: t, dir: prev[t].d });
+  return out;
+}
+export const countyById = (id) => COUNTIES.find((c) => c.id === id);

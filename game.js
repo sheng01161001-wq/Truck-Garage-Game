@@ -1,7 +1,7 @@
 // XC卡車改裝 v31（寫實版）— 主程式：存檔、操作、重車物理、送貨任務、鏡頭、儀表、改裝車庫
 import * as THREE from 'three';
 import {
-  buildWorld, rebuildWorld, applyCounty, boxes, DEPOTS, GAS, GARAGE_BLD, SPAWN, SHOWROOM, WORLD, surfaceAt,
+  buildWorld, rebuildWorld, applyCounty, depotNamesFor, boxes, DEPOTS, GAS, GARAGE_BLD, SPAWN, SHOWROOM, WORLD, surfaceAt,
   setWet, setSnow, setNight, lampPositions, updateTrafficLights, updateWorldAnim, setWorldVisible, SHOWROOM_LAMPS, SHOW_LIGHTS, setShowLight, setShowTheme, ROADS, hasLight, lightState, DISTRICTS,
 } from './js/world.js';
 import { buildRig, setTruckLights, setTruckGLB, setTruckLow } from './js/truck.js';
@@ -34,10 +34,10 @@ import { clamp, wrapAngle } from './js/util.js';
 import { structHeights, deckBlocked } from './js/elevated.js';
 import { roadSpots, resetNet } from './js/roadnet.js';
 import { CITY_SIZE, LEN as HW_LEN } from './js/highway.js';
-import { COUNTIES, COUNTY, COUNTY_IDS, IS_TAICHUNG, BORDER_S, NORTH_OF, SOUTH_OF, NB, EXIT_N, EXIT_S, EXIT_Z, setCounty } from './js/regions.js';
+import { COUNTIES, COUNTY, COUNTY_IDS, IS_TAICHUNG, BORDER_S, NORTH_OF, SOUTH_OF, NB, EXIT_N, EXIT_S, EXIT_Z, setCounty, countyPath, countyById } from './js/regions.js';
 import { groundAt, surfaceY, hwPen, hwAt, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v81';
+const VERSION = 'v82';
 const GARAGE_QUIET = 0.3; // v75：不在開車（改裝廠、主選單、暫停）時引擎聲只剩 3 成
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -270,6 +270,8 @@ function loadSave() {
     // v44：上次開到哪裡、手上的任務、拖車接了沒（重新打開遊戲接著開）
     if (s.run && typeof s.run === 'object' && Number.isFinite(s.run.x) && Number.isFinite(s.run.z) && Number.isFinite(s.run.h)) {
       const m = s.run.mission, okM = m && typeof m === 'object' && Number.isInteger(m.from) && Number.isInteger(m.to) && m.from < DEPOTS.length && m.to < DEPOTS.length && ['pickup', 'deliver'].includes(m.stage) && typeof m.cargo === 'string';
+      if (okM && m.tc != null && !COUNTY_IDS.includes(m.tc)) { delete m.tc; delete m.toName; delete m.toEmoji; } // v82：跨縣市訂單的目的縣市
+      if (okM && m.tc) { m.toName = String(m.toName || '').slice(0, 40); m.toEmoji = String(m.toEmoji || '').slice(0, 8); }
       const P = s.run.parked, okP = P && Number.isFinite(P.x) && Number.isFinite(P.z) && Number.isFinite(P.h);
       out.run = { x: s.run.x, z: s.run.z, y: Number.isFinite(s.run.y) ? s.run.y : null, h: s.run.h, coupled: !!s.run.coupled && okM && m.stage === 'deliver', mission: okM ? m : null, parked: okP ? { x: P.x, z: P.z, h: P.h, y: Number.isFinite(P.y) ? P.y : 0 } : null };
     }
@@ -531,14 +533,26 @@ function makeJob(fromIdx = null, cargoIdx = null) {
   let b, guard = 0; do { b = Math.floor(r() * DEPOTS.length); } while (b === a && guard++ < 50);
   const A = DEPOTS[a], B = DEPOTS[b], c = CARGOS[ci];
   const contract = CONTRACTS.find(v => CARGOS[v.cargo] === c) || null;
-  const routeLen = computeRoute({ x: A.x, z: A.z, y: 0 }, B).len;
+  // v82：約 35% 是跨縣市的單：開出縣市邊界送到 1～3 個縣市外
+  let tc = null, hops = 0, routeLen;
+  if (r() < 0.35) {
+    const cand = COUNTIES.filter((c) => { const p = countyPath(COUNTY.id, c.id); return p && p.length >= 1 && p.length <= 3; });
+    if (cand.length) { tc = cand[Math.floor(r() * cand.length)].id; hops = countyPath(COUNTY.id, tc).length; }
+  }
+  if (tc) {
+    const path = countyPath(COUNTY.id, tc), ex = exitPoint(path[0].dir), prev = path.length > 1 ? path[path.length - 2].id : COUNTY.id;
+    const inS = NB[tc].s === prev, entry = inS ? { x: EXIT_S + 3.5, z: EXIT_Z - 18, y: 0 } : { x: EXIT_N - 3.5, z: -EXIT_Z + 18, y: 0 }; // 到目的縣市是從哪個出口進去
+    routeLen = computeRoute({ x: A.x, z: A.z, y: 0 }, ex).len + (hops - 1) * 900 + computeRoute(entry, B).len; // 中間經過的縣市約 900 公尺（北出口到南出口）
+  }
+  else routeLen = computeRoute({ x: A.x, z: A.z, y: 0 }, B).len;
   const toPick = computeRoute({ x: S.x, z: S.z, y: S.y }, A).len;
   const urgent = !!c.fresh || r() < 0.25;
   const base = Math.round((80 + routeLen * 0.4 + c.t * 4) / 10) * 10;
-  const reward = Math.round(PAY_RATE * base * (contract ? contract.multiplier : 1) * (urgent ? 1.2 : 1) * (c.danger ? 1.6 : c.heavy ? 1.45 : 1));
+  const reward = Math.round(PAY_RATE * base * (contract ? contract.multiplier : 1) * (urgent ? 1.2 : 1) * (c.danger ? 1.6 : c.heavy ? 1.45 : 1) * (tc ? 1.25 : 1));
   // 時限：照平均時速約 30 公里估，再多給一些時間（急件給得少）
   const deadline = Math.round(((toPick + routeLen) / 8.5 + 30) * (urgent ? 1.35 : 1.8));
-  return { from: a, to: b, cargoIdx: ci, cargo: c.n, tons: c.t, fragile: !!c.fragile, fresh: !!c.fresh, danger: !!c.danger, heavy: !!c.heavy, cat: c.cat, tr: c.tr, urgent, reward, payRate: PAY_RATE, baseReward: base, contractType: contract ? contract.type : urgent ? '急件' : c.cat, deadline, routeLen };
+  const dn = tc ? depotNamesFor(countyById(tc))[b] : null;
+  return { ...(tc ? { tc, toName: dn.name, toEmoji: dn.emoji, hops } : {}), from: a, to: b, cargoIdx: ci, cargo: c.n, tons: c.t, fragile: !!c.fragile, fresh: !!c.fresh, danger: !!c.danger, heavy: !!c.heavy, cat: c.cat, tr: c.tr, urgent, reward, payRate: PAY_RATE, baseReward: base, contractType: contract ? contract.type : urgent ? '急件' : c.cat, deadline, routeLen };
 }
 function newMission(fromIdx = null, cargoIdx = null, job = null) {
   if (cargoIdx == null && !job && Number.isInteger(save.company.queuedCargo)) cargoIdx = save.company.queuedCargo;
@@ -603,15 +617,15 @@ function renderJobBoard() {
   }
   const depOpt = (sel) => `<option value="-1">全部</option>` + DEPOTS.map((d, i) => `<option value="${i}" ${sel === i ? 'selected' : ''}>${d.emoji} ${d.name}</option>`).join('');
   h += `<div class="jb-filter">${['全部', ...Object.keys(CARGO_CATS)].map((c) => `<button class="${jobFilter.cat === c ? 'sel' : ''}" data-jcat="${c}">${c === '全部' ? '全部' : CARGO_CATS[c] + ' ' + c}</button>`).join('')}</div>
-    <div class="jb-sel"><label>出發地 <select data-jsel="from">${depOpt(jobFilter.from)}</select></label><label>目的地 <select data-jsel="to">${depOpt(jobFilter.to)}</select></label>
+    <div class="jb-sel"><label>出發地 <select data-jsel="from">${depOpt(jobFilter.from)}</select></label><label>目的地 <select data-jsel="to">${depOpt(jobFilter.to)}<option value="-2" ${jobFilter.to === -2 ? 'selected' : ''}>🛣 其他縣市</option></select></label>
       <label>排序 <select data-jsel="sort"><option value="pay" ${jobFilter.sort === 'pay' ? 'selected' : ''}>運費高到低</option><option value="near" ${jobFilter.sort === 'near' ? 'selected' : ''}>離我近</option><option value="short" ${jobFilter.sort === 'short' ? 'selected' : ''}>路程短</option></select></label>
       <button data-jrefresh>🔄 換一批</button></div>`;
-  const list = jobOffers.map((j, i) => ({ j, i })).filter(({ j }) => (jobFilter.cat === '全部' || j.cat === jobFilter.cat) && (jobFilter.from < 0 || j.from === jobFilter.from) && (jobFilter.to < 0 || j.to === jobFilter.to));
+  const list = jobOffers.map((j, i) => ({ j, i })).filter(({ j }) => (jobFilter.cat === '全部' || j.cat === jobFilter.cat) && (jobFilter.from < 0 || j.from === jobFilter.from) && (jobFilter.to === -1 || (jobFilter.to === -2 ? !!j.tc : !j.tc && j.to === jobFilter.to)));
   const near = (j) => Math.hypot(DEPOTS[j.from].x - S.x, DEPOTS[j.from].z - S.z);
   list.sort((a, b) => jobFilter.sort === 'pay' ? b.j.reward - a.j.reward : jobFilter.sort === 'near' ? near(a.j) - near(b.j) : a.j.routeLen - b.j.routeLen);
   h += `<div class="jobs">${list.map(({ j, i }) => {
-    const A = DEPOTS[j.from], B = DEPOTS[j.to], km = j.routeLen >= 1000 ? (j.routeLen / 1000).toFixed(1) + ' 公里' : Math.round(j.routeLen) + ' 公尺';
-    const tags = [`${CARGO_CATS[j.cat] || '📦'} ${j.cat || '一般貨物'}`, j.urgent ? '⏱ 急件' : '', j.fragile ? '🥚 易碎' : '', j.fresh ? '🧊 生鮮' : '', j.heavy ? '🏋️ 超重' : j.tons >= 20 ? '🏋️ 重貨' : ''].filter(Boolean).map((t) => `<span>${t}</span>`).join('');
+    const A = DEPOTS[j.from], B = jobDest(j), km = j.routeLen >= 1000 ? (j.routeLen / 1000).toFixed(1) + ' 公里' : Math.round(j.routeLen) + ' 公尺';
+    const tags = [`${CARGO_CATS[j.cat] || '📦'} ${j.cat || '一般貨物'}`, j.urgent ? '⏱ 急件' : '', j.fragile ? '🥚 易碎' : '', j.fresh ? '🧊 生鮮' : '', j.heavy ? '🏋️ 超重' : j.tons >= 20 ? '🏋️ 重貨' : '', j.tc ? `🛣 跨縣市（經過 ${j.hops} 個交界）` : ''].filter(Boolean).map((t) => `<span>${t}</span>`).join('');
     const rule = cargoRule(j);
     const needLv = CAT_LEVEL[j.cat] || 1, locked = levelOf(save.xp || 0).lv < needLv;
     return `<div class="job ${j.danger ? 'danger' : ''} ${locked ? 'locked' : ''}"><div class="cg">${j.cargo}</div><small>${j.tons} 噸｜${TRAILER_N[j.tr] || '拖車'}｜${km}</small><small>${A.emoji} ${A.name} → ${B.emoji} ${B.name}</small><div class="tags">${tags}</div>${rule ? `<small class="rule">📌 ${rule}</small>` : ''}<small>時限 ${mmss(j.deadline)}｜預估運費</small><div class="pay">💰 ${j.reward}</div><button data-job="${i}" ${locked ? 'disabled' : ''}>${locked ? `🔒 等級 ${needLv} 解鎖` : i === 0 && hereIdx != null ? '就在這裡裝貨' : '接這張'}</button></div>`;
@@ -628,10 +642,20 @@ $('#jobBody').addEventListener('click', (e) => {
   const b = e.target.closest('[data-job]'); if (!b) return;
   const j = jobOffers[Number(b.dataset.job)]; if (!j) return;
   if (levelOf(save.xp || 0).lv < (CAT_LEVEL[j.cat] || 1)) { toast(`職業等級 ${CAT_LEVEL[j.cat]} 才能接「${j.cat}」`, 1600); return; }
-  newMission(null, null, j); closeJobBoard(); Snd.buy(); toast(`📋 接單：${j.cargo}，先到「${DEPOTS[j.from].name}」接${TRAILER_N[j.tr] || '拖車'}，再送到「${DEPOTS[j.to].name}」`, 3200);
+  newMission(null, null, j); closeJobBoard(); Snd.buy(); toast(`📋 接單：${j.cargo}，先到「${DEPOTS[j.from].name}」接${TRAILER_N[j.tr] || '拖車'}，再送到「${jobDest(j).name}」${j.tc ? '（開出縣市邊界，跟著導航走）' : ''}`, 3200);
 });
 if ($('#bJobs')) $('#bJobs').onclick = () => { if (S.mission && S.mission.stage === 'deliver') { toast('貨還在車上，先送到再接新的單', 1600); return; } showJobBoard(); };
-function missionTarget() { const m = S.mission; return DEPOTS[m.stage === 'pickup' ? m.from : m.to]; }
+// v82：跨縣市：還沒到目的縣市前，導航目標是往那邊的縣市出口
+function exitPoint(dir) { const n = dir === 'n'; return { x: n ? EXIT_N + 3.5 : EXIT_S - 3.5, z: n ? -EXIT_Z - 8 : EXIT_Z + 8 }; }
+function crossExit(m) {
+  if (!m || m.stage !== 'deliver' || !m.tc || m.tc === COUNTY.id) return null;
+  const p = countyPath(COUNTY.id, m.tc); if (!p || !p.length) return null;
+  const nx = countyById(p[0].id);
+  return { ...exitPoint(p[0].dir), name: `${p[0].dir === 'n' ? '北' : '南'}邊出口（往 ${nx.name}）`, emoji: p[0].dir === 'n' ? '⬆' : '⬇', color: '#ff9f1c', exit: true };
+}
+// 訂單目的地（跨縣市的先用那個縣市的名字）
+function jobDest(j) { return j.tc && j.tc !== COUNTY.id ? { name: `${countyById(j.tc).short} ${j.toName}`, emoji: j.toEmoji } : DEPOTS[j.to]; }
+function missionTarget() { const m = S.mission; return crossExit(m) || DEPOTS[m.stage === 'pickup' ? m.from : m.to]; }
 // 車斗：空車重量（噸）、重心係數（廂型車斗高、平板車低）
 const TRAILER_PHYS = { box: { empty: 7.5, cg: 1.1 }, flat: { empty: 6, cg: 0.85 }, dump: { empty: 9, cg: 1.0 } };
 function cargoTons() { return S.mission && S.mission.stage === 'deliver' ? S.mission.tons : 0; }
@@ -653,6 +677,7 @@ function checkMission(dt) {
   if (m.wait > 0) { m.wait -= dt; return; }
   if (m.stage === 'pickup') return; // v36：裝貨＝到裝貨點倒車連接拖車（coupleTrailer）
   const d = missionTarget(), cx = S.x + Math.sin(S.heading) * 2, cz = S.z + Math.cos(S.heading) * 2;
+  if (d.exit) return; // 跨縣市：還在路上
   if (Math.hypot(cx - d.x, cz - d.z) < 11) {
     if (Math.abs(S.v) > 0.6) { S.hint = '停進黃色框裡，踩煞車停好'; S.loadT = 0; return; }
     S.loadT += dt;
@@ -2112,14 +2137,6 @@ function whereAmI(x, z) {
   for (const d of DISTRICTS) if (((x - d.x) / d.rx) ** 2 + ((z - d.z) / d.rz) ** 2 <= 1) return { county: d.county || COUNTY.name, town: d.town || d.short };
   return { county: COUNTY.name, town: '' };
 }
-// v78：國道「縣市交界」：往東開過去跳出選縣市；世界地圖也可以直接換
-function borderCheck() {
-  if (S.mode !== 'drive' || inCity(S.x, S.z)) { if (S.mode === 'drive') S.borderLatch = false; return; }
-  const h = hwProject(S.x, S.z), d = Math.abs(h.s - BORDER_S);
-  if (d > 30 || Math.abs(h.o) > 16) { S.borderLatch = false; return; }
-  const east = Math.cos(S.heading - hwAt(h.s).hd) > 0.3 && S.v > 1;
-  if (d < 6 && east && !S.borderLatch) { S.borderLatch = true; openRegionPicker(true); }
-}
 // v80：開到地圖最北／最南的出口路，直接進到隔壁縣市（照台灣地理串連）
 function edgeCheck() {
   if (S.mode !== 'drive') return;
@@ -2151,29 +2168,32 @@ $('#regionBody').addEventListener('click', (e) => {
 let switching = false, skipPerf = 0;
 function travelTo(id, pose = null) {
   const K = COUNTIES.find((c) => c.id === id); if (!K || K === COUNTY || switching) return false;
-  if (S.mission && S.mission.stage === 'deliver') { toast('車上有貨，先送到目的地才能換縣市', 2000); return false; }
+  const m0 = S.mission, carry = !!(m0 && m0.stage === 'deliver' && m0.tc && pose); // v82：跨縣市的貨：開車過去，貨跟著
+  if (m0 && m0.stage === 'deliver' && !carry) { toast(m0.tc ? '車上有貨：要自己開車過去（跟著導航開出縣市邊界）' : `車上有貨，先送到「${DEPOTS[m0.to].name}」才能換縣市`, 2400); return false; }
   const old = save.region; save.region = id;
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { save.region = old; toast('存檔失敗，沒辦法換縣市', 2000); return false; }
   switching = true; closeRegionPicker(); toggleMap(false);
-  const dropped = !!S.mission;
+  const dropped = !!S.mission && !carry;
   toast(`🛣 正在進入 ${K.name}…`, 4000);
-  setTimeout(() => switchNow(K, id, pose, dropped), 60); // 先讓提示畫出來再換（換的時候會頓一下）
+  setTimeout(() => switchNow(K, id, pose, dropped, carry), 60); // 先讓提示畫出來再換（換的時候會頓一下）
   return true;
 }
-function switchNow(K, id, pose, dropped) {
+function switchNow(K, id, pose, dropped, carry) {
   const t0 = performance.now();
   try {
     setCounty(id); applyCounty(); resetNet(); rebuildWorld();
-    S.mission = null; S.coupled = false; S.parked = null; S.pendingPark = null; S.route = null; S.canCouple = false; rig.setLoaded(false);
+    if (carry && S.mission) { S.route = null; S.parked = null; S.pendingPark = null; S.canCouple = false; } // 拖車和貨都跟著
+    else { S.mission = null; S.coupled = false; S.parked = null; S.pendingPark = null; S.route = null; S.canCouple = false; rig.setLoaded(false); }
     if (pose) Object.assign(S, { x: pose.x, z: pose.z, heading: pose.h, trailerHeading: pose.th ?? pose.h, v: pose.v || 0, y: groundAt(pose.x, pose.z, null) });
     else { const P = hwAt(BORDER_S - 20, -3.5); Object.assign(S, { x: P.x, z: P.z, heading: P.hd + Math.PI, trailerHeading: P.hd + Math.PI, v: 0, y: P.y }); } // 選單換的：在國道西行車道，往市區開
-    S.yA = S.y; S.borderLatch = true; S.edgeLatch = true;
+    S.yA = S.y; S.edgeLatch = true; S.locCounty = K.name; // 左上角換縣市不要再跳一次「歡迎進入」
     placeRig(); camInit = false; dayKey = ''; applyEnv(); setShowLight(showL);
     try { setShowTheme(JSON.parse(S.rigCfg || '{}').theme); } catch (e) { /* 展示間維持原樣 */ }
     traffic.reshuffle({ x: S.x, z: S.z });
     if (S.mode !== 'drive' || inGarage()) setWorldVisible(false); // 主選單、改裝廠裡不畫外面
-    save.run = { x: S.x, z: S.z, y: S.y, h: S.heading, coupled: false, mission: null, parked: null }; persist();
-    Snd.buy(); toast(`🛣 歡迎來到 ${K.name}！${dropped ? '（還沒裝貨的訂單取消了）' : ''}`, 2600);
+    save.run = { x: S.x, z: S.z, y: S.y, h: S.heading, coupled: S.coupled, mission: S.mission, parked: null }; persist();
+    const m = S.mission, more = carry && m ? (m.tc === K.id ? `　貨送到「${DEPOTS[m.to].name}」` : `　繼續往 ${countyById(m.tc).name}`) : '';
+    Snd.buy(); toast(`🛣 歡迎來到 ${K.name}！${dropped ? '（還沒裝貨的訂單取消了）' : more}`, 3000);
   } catch (e) { console.error('換縣市失敗', e); toast('換縣市出了問題，重新整理網頁就好', 3000); }
   switching = false; skipPerf = 3;
   console.info(`換縣市 ${K.name}：${Math.round(performance.now() - t0)} 毫秒`);
@@ -2202,10 +2222,11 @@ function updateHud(dt) {
     const html = `<div class="m-title">${m.stage === 'pickup' ? '① 去接拖車' : '② 送貨中'}　${m.cargo} <small>${m.tons} 噸</small> <small class="m-contract">${m.contractType || '一般貨運'}</small></div>
       <div class="m-row">${m.stage === 'pickup' ? '到' : '送到'} <b>${d.emoji} ${d.name}</b>　<span class="m-dist">${km}</span>　<span class="m-pay">💰 ${m.reward}</span></div>
       <div class="m-row">${m.deadline ? (() => { const left = Math.round(m.deadline - (m.elapsed || 0)), a = Math.abs(left); return `<span class="m-time ${left < 0 ? 'late' : ''}">⏱ ${left < 0 ? '遲到 ' : '剩 '}${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}</span>`; })() : ''}${m.stage === 'deliver' && m.cargoDmg > 0.005 ? `　<span class="m-dmg">📦 貨物損傷 ${Math.round(m.cargoDmg * 100)}%</span>` : ''}${m.fragile ? '　<span class="m-dmg">🥚 易碎，輕輕開</span>' : ''}</div>
+      ${d.exit ? `<div class="m-row">🏁 最後送到 <b>${escapeHtml(countyById(m.tc).name)} ${m.toEmoji || ''} ${escapeHtml(m.toName || '')}</b></div>` : ''}
       <div class="m-row m-nav">${eta}</div>`;
     if (html !== lastMission) { $('#missionText').innerHTML = html; lastMission = html; }
   }
-  borderCheck(); edgeCheck();
+  edgeCheck(); // v82：國道過了交界不再跳出選縣市（換縣市＝開出市區最北／最南的出口）
   { const w = whereAmI(S.x, S.z), txt = `📍 ${w.county}${w.town ? ' ' + w.town : ''}`; if (txt !== S.locTxt) { $('#locChip').textContent = txt; if (S.locCounty && S.locCounty !== w.county && S.mode === 'drive') toast(`歡迎進入 ${w.county}`, 1800); S.locTxt = txt; S.locCounty = w.county; } }
   if (S.hint !== lastHint) { lastHint = S.hint; $('#hintBar').textContent = S.hint; $('#hintBar').classList.toggle('hidden', !S.hint); }
   $('#navSign').classList.toggle('hidden', !m); $('#mission').classList.toggle('hidden', !m);
@@ -2963,21 +2984,21 @@ function toggleMap(on) {
   if (show) {
     const dpr = Math.min(2, window.devicePixelRatio || 1); wmCv.width = Math.round(innerWidth * dpr); wmCv.height = Math.round(innerHeight * dpr);
     const b = mapBounds(); WMV.min = Math.min(wmCv.width / (b.x1 - b.x0), wmCv.height / (b.z1 - b.z0)) * 0.9; WMV.max = 6 * dpr;
-    WMV.scale = clamp(WMV.scale, WMV.min, WMV.max); if (WMV.scale < 0.4 * dpr) WMV.scale = 0.9 * dpr;
+    WMV.scale = clamp(WMV.scale, WMV.min, WMV.max); if (!WMV.init) { WMV.init = true; WMV.scale = clamp(0.5 * dpr, WMV.min, WMV.max); } // v82：一打開看得到上下的隔壁縣市
     WMV.follow = true; renderMap(); Snd.click();
   }
 }
 function renderMap() {
   if (WMV.follow) { WMV.cx = S.x; WMV.cz = S.z; }
   const t = S.mission ? missionTarget() : null;
-  drawWorldMap(wmCv, { x: S.x, z: S.z, heading: S.heading, route: S.route, target: t, players: netDots(), dpr: Math.min(2, window.devicePixelRatio || 1) }, WMV);
+  drawWorldMap(wmCv, { x: S.x, z: S.z, heading: S.heading, route: S.route, target: t, tc: S.mission && S.mission.stage === 'deliver' ? S.mission.tc : null, players: netDots(), dpr: Math.min(2, window.devicePixelRatio || 1) }, WMV);
   const m = S.mission;
   $('#wmInfo').textContent = m ? `${m.stage === 'pickup' ? '去載貨' : '送貨中'}：${m.cargo}　→ ${t.name}${S.route ? `（${S.route.len >= 1000 ? (S.route.len / 1000).toFixed(1) + ' 公里' : Math.round(S.route.len) + ' 公尺'}）` : ''}` : '';
 }
 wmCv.addEventListener('pointerdown', (e) => { WMV.drag = { x: e.clientX, y: e.clientY, cx: WMV.cx, cz: WMV.cz }; WMV.follow = false; wmCv.setPointerCapture(e.pointerId); });
 wmCv.addEventListener('pointermove', (e) => {
   if (!WMV.drag) return; const dpr = wmCv.width / innerWidth;
-  WMV.cx = WMV.drag.cx + (e.clientX - WMV.drag.x) * dpr / WMV.scale; WMV.cz = WMV.drag.cz + (e.clientY - WMV.drag.y) * dpr / WMV.scale; renderMap();
+  WMV.cx = WMV.drag.cx - (e.clientX - WMV.drag.x) * dpr / WMV.scale; WMV.cz = WMV.drag.cz - (e.clientY - WMV.drag.y) * dpr / WMV.scale; renderMap(); // v82：北方朝上
 });
 wmCv.addEventListener('pointerup', () => { WMV.drag = null; });
 wmCv.addEventListener('wheel', (e) => { e.preventDefault(); WMV.scale = clamp(WMV.scale * (e.deltaY < 0 ? 1.18 : 1 / 1.18), WMV.min || 0.1, WMV.max || 8); renderMap(); }, { passive: false });

@@ -5,7 +5,8 @@ import { clamp, roundRectPath } from './util.js';
 import { PTS as HW_PTS, hwProject, inCity, LEN as HW_LEN, CITY_SIZE } from './highway.js';
 import { netRoute } from './roadnet.js';
 import { STRUCTS } from './elevated.js';
-import { TAIWAN_OUTLINE, REGIONS, FREEWAYS } from './regions.js';
+import { TAIWAN_OUTLINE, REGIONS, FREEWAYS, NB, COUNTY, NORTH_OF, SOUTH_OF, EXIT_Z } from './regions.js';
+import { BASE } from './streets.js';
 // v79：畫路（各縣市自己的街道也畫）
 function drawStreets(ctx) {
   ctx.beginPath();
@@ -106,18 +107,29 @@ export function mapBounds() {
   if (MAP_BOUNDS) return MAP_BOUNDS;
   let x0 = -CITY_SIZE, x1 = CITY_SIZE, z0 = -CITY_SIZE, z1 = CITY_SIZE;
   for (const p of HW_PTS) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
-  return (MAP_BOUNDS = { x0: x0 - 60, x1: x1 + 60, z0: z0 - 60, z1: z1 + 60 });
+  return (MAP_BOUNDS = { x0: x0 - 60, x1: x1 + 60, z0: Math.min(z0, -EXIT_Z * 2 - CITY_SIZE) - 60, z1: Math.max(z1, EXIT_Z * 2 + CITY_SIZE) + 60 }); // v82：上下連著隔壁縣市
 }
 // view = { cx, cz, scale（像素／公尺） }；跟小地圖車頭朝北時一樣：z 越大越上面、x 越大越左邊
 export function drawWorldMap(cv, st, view) {
   const ctx = cv.getContext('2d'), W = cv.width, H = cv.height, k = view.scale, dpr = st.dpr || 1;
-  const toS = (x, z) => [W / 2 - (x - view.cx) * k, H / 2 - (z - view.cz) * k];
+  const toS = (x, z) => [W / 2 + (x - view.cx) * k, H / 2 + (z - view.cz) * k]; // v82：北方（-z）朝上、東方（+x）朝右
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#16211a'; ctx.fillRect(0, 0, W, H);
-  ctx.setTransform(-k, 0, 0, -k, W / 2 + view.cx * k, H / 2 + view.cz * k);
+  ctx.setTransform(k, 0, 0, k, W / 2 - view.cx * k, H / 2 - view.cz * k);
   // 海（西邊）、市區底色
   ctx.fillStyle = '#0f2a3d'; ctx.fillRect(-4000, -4000, 4000 - 468, 8000);
   ctx.fillStyle = '#26302a'; ctx.fillRect(-CITY_SIZE, -CITY_SIZE, CITY_SIZE * 2, CITY_SIZE * 2);
+  // v82：北邊、南邊的隔壁縣市（淡淡的畫出來，看得出地圖是連在一起的）
+  const ghosts = [[NORTH_OF, -1], [SOUTH_OF, 1]].filter(([c]) => c);
+  for (const [, dir] of ghosts) {
+    const oz = dir * EXIT_Z * 2, z0 = dir < 0 ? oz - CITY_SIZE : CITY_SIZE, z1 = dir < 0 ? -CITY_SIZE : oz + CITY_SIZE; // 只畫在這個縣市外面
+    ctx.fillStyle = '#1f2823'; ctx.fillRect(-CITY_SIZE, z0, CITY_SIZE * 2, z1 - z0);
+    ctx.strokeStyle = '#4a5157'; ctx.lineWidth = Math.max(ROAD_W, 3 / k); ctx.beginPath();
+    for (const r of BASE) { ctx.moveTo(r, z0); ctx.lineTo(r, z1); if (oz + r > z0 && oz + r < z1) { ctx.moveTo(-CITY_SIZE, oz + r); ctx.lineTo(CITY_SIZE, oz + r); } }
+    ctx.stroke();
+    // 縣市交界：黃色虛線
+    ctx.strokeStyle = '#ffd36b'; ctx.lineWidth = Math.max(3, 2.5 / k); ctx.setLineDash([18, 12]); ctx.beginPath(); ctx.moveTo(-CITY_SIZE - 40, dir * CITY_SIZE); ctx.lineTo(CITY_SIZE + 40, dir * CITY_SIZE); ctx.stroke(); ctx.setLineDash([]);
+  }
   for (const zone of DISTRICTS) {
     ctx.fillStyle = zone.color + '26'; ctx.strokeStyle = zone.color + 'aa'; ctx.lineWidth = 2 / k;
     ctx.beginPath(); ctx.ellipse(zone.x, zone.z, zone.rx, zone.rz, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -139,7 +151,12 @@ export function drawWorldMap(cv, st, view) {
   // 地名、物流點
   const fs = Math.round(13 * dpr);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  for (const zone of DISTRICTS) { const [x, y] = toS(zone.x, zone.z + zone.rz * 0.7); ctx.font = `bold ${fs}px sans-serif`; ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillText(zone.name || zone.short, x, y); }
+  { const [x, y] = toS(-CITY_SIZE + 10, -CITY_SIZE + 30); ctx.textAlign = 'left'; ctx.font = `bold ${Math.round(fs * 1.4)}px sans-serif`; ctx.fillStyle = '#ffd36b'; ctx.fillText(`📍 ${COUNTY.name}`, x, y); ctx.textAlign = 'center'; }
+  for (const [c, dir] of ghosts) { // 隔壁縣市名字＋出口
+    const [x, y] = toS(0, dir * (CITY_SIZE + 160)); ctx.font = `bold ${Math.round(fs * 2)}px sans-serif`; ctx.fillStyle = c.id === st.tc ? 'rgba(255,159,28,.9)' : 'rgba(255,255,255,.45)'; ctx.fillText(`${dir < 0 ? '⬆' : '⬇'} ${c.name}`, x, y);
+    ctx.font = `${fs}px sans-serif`; ctx.fillStyle = 'rgba(255,255,255,.4)'; ctx.fillText('開出市區最' + (dir < 0 ? '北' : '南') + '邊的出口就到了', x, y + fs * 2);
+  }
+  for (const zone of DISTRICTS) { const [x, y] = toS(zone.x, zone.z - zone.rz * 0.7); ctx.font = `bold ${fs}px sans-serif`; ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillText(zone.name || zone.short, x, y); }
   const pin = (x, z, col, label, big) => {
     const [sx, sy] = toS(x, z), r = (big ? 9 : 6) * dpr;
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * dpr; ctx.stroke();
@@ -147,24 +164,31 @@ export function drawWorldMap(cv, st, view) {
   };
   for (const p of st.players || []) pin(p.x, p.z, p.color, p.n, true); // v68 一起玩的人
   for (const dp of DEPOTS) pin(dp.x, dp.z, dp === st.target ? '#ff9f1c' : dp.color, `${dp.emoji || ''} ${dp.name}`, dp === st.target);
+  if (st.target && st.target.exit) pin(st.target.x, st.target.z, '#ff9f1c', `${st.target.emoji} ${st.target.name}`, true); // v82：跨縣市先開到出口
   pin(GAS.x, GAS.z, '#c62828', '⛽ 加油站');
   pin(GARAGE_BLD.x, GARAGE_BLD.z, '#1d6fb8', '🔧 改裝廠');
   for (const e of st.extra || []) pin(e.x, e.z, e.color, e.label);
   // 自己
   const [px, py] = toS(st.x, st.z), h = st.heading, sz = 11 * dpr;
-  ctx.save(); ctx.translate(px, py); ctx.rotate(-h);
+  ctx.save(); ctx.translate(px, py); ctx.rotate(Math.PI - h);
   ctx.fillStyle = '#ff9f1c'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5 * dpr;
   ctx.beginPath(); ctx.moveTo(0, -sz * 1.2); ctx.lineTo(sz, sz); ctx.lineTo(0, sz * 0.4); ctx.lineTo(-sz, sz); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
   // v41：右下角「台灣路網」小圖：亮的是目前開放的區域
-  { const iw = 150 * dpr, ih = 230 * dpr, ix = W - iw - 14 * dpr, iy = H - ih - 56 * dpr;
+  { const iw = 190 * dpr, ih = 290 * dpr, ix = W - iw - 14 * dpr, iy = H - ih - 56 * dpr;
     ctx.fillStyle = 'rgba(8,12,18,.86)'; ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = dpr; roundRectPath(ctx, ix, iy, iw, ih, 10 * dpr); ctx.fill(); ctx.stroke();
     const P = (lon, lat) => [ix + 10 * dpr + (lon - 119.95) / 2.1 * (iw - 20 * dpr), iy + 26 * dpr + (25.4 - lat) / 3.6 * (ih - 40 * dpr)];
     ctx.beginPath(); TAIWAN_OUTLINE.forEach(([lo, la], i) => { const [x, y] = P(lo, la); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.closePath(); ctx.fillStyle = '#26342a'; ctx.fill(); ctx.strokeStyle = '#6f8a74'; ctx.stroke();
     for (const fw of FREEWAYS) { ctx.strokeStyle = fw.color; ctx.lineWidth = 1.6 * dpr; ctx.beginPath(); fw.via.forEach(([lo, la], i) => { const [x, y] = P(lo, la); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); }
     ctx.font = `${Math.round(9 * dpr)}px sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    for (const r of REGIONS) { const [x, y] = P(r.lon, r.lat); ctx.fillStyle = r.here ? '#ff9f1c' : '#7fb3d9'; ctx.beginPath(); ctx.arc(x, y, (r.here ? 5 : 2.6) * dpr, 0, Math.PI * 2); ctx.fill(); if (r.here || ['taipei', 'kaohsiung', 'hualien', 'tainan'].includes(r.id)) { ctx.fillStyle = r.here ? '#ffd27a' : '#b8c6d2'; ctx.fillText(r.name, x + 6 * dpr, y); } } // v78：橘色＝目前所在縣市
-    ctx.fillStyle = '#e8edf2'; ctx.font = `bold ${Math.round(11 * dpr)}px sans-serif`; ctx.fillText('台灣路網', ix + 10 * dpr, iy + 13 * dpr);
-    ctx.fillStyle = '#93a1ae'; ctx.font = `${Math.round(9 * dpr)}px sans-serif`; ctx.fillText('● 目前　● 可前往', ix + 66 * dpr, iy + 13 * dpr); }
+    // v82：縣市怎麼串（開出市區北／南出口通到哪）
+    const RP = Object.fromEntries(REGIONS.map((r) => [r.id, P(r.lon, r.lat)]));
+    ctx.strokeStyle = 'rgba(255,214,120,.75)'; ctx.lineWidth = 1.6 * dpr; ctx.setLineDash([4 * dpr, 3 * dpr]); ctx.beginPath();
+    for (const [id, v] of Object.entries(NB)) for (const t of [v.n, v.s]) if (t && id < t && RP[id] && RP[t]) { ctx.moveTo(...RP[id]); ctx.lineTo(...RP[t]); }
+    ctx.stroke(); ctx.setLineDash([]);
+    if (st.tc && RP[st.tc]) { const [x, y] = RP[st.tc]; ctx.strokeStyle = '#ff5252'; ctx.lineWidth = 2.5 * dpr; ctx.beginPath(); ctx.arc(x, y, 7 * dpr, 0, Math.PI * 2); ctx.stroke(); }
+    for (const r of REGIONS) { const [x, y] = P(r.lon, r.lat); ctx.fillStyle = r.here ? '#ff9f1c' : '#7fb3d9'; ctx.beginPath(); ctx.arc(x, y, (r.here ? 5 : 2.6) * dpr, 0, Math.PI * 2); ctx.fill(); if (r.here || r.id === st.tc || !['newtaipei', 'keelung', 'changhua', 'chiayi'].includes(r.id)) { ctx.fillStyle = r.here ? '#ffd27a' : '#b8c6d2'; ctx.fillText(r.name, x + 6 * dpr, y); } } // v78：橘色＝目前所在縣市
+    ctx.fillStyle = '#e8edf2'; ctx.font = `bold ${Math.round(11 * dpr)}px sans-serif`; ctx.fillText('全台縣市', ix + 10 * dpr, iy + 13 * dpr);
+    ctx.fillStyle = '#93a1ae'; ctx.font = `${Math.round(9 * dpr)}px sans-serif`; ctx.fillText('● 目前　◯ 送貨目的地　┅ 相通', ix + 62 * dpr, iy + 13 * dpr); }
   // 比例尺
   const meters = [50, 100, 200, 500, 1000, 2000].find((m) => m * k > 80 * dpr) || 2000;
   const bx = 20 * dpr, by = H - 60 * dpr;

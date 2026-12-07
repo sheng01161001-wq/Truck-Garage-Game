@@ -56,6 +56,15 @@ export const SHOWROOM = { x: 0, y: -400, z: 0 };
 // v78：不是台中時，把區域、送貨點的名字換成這個縣市的（位置、種類不變）
 // v81：做成 applyCounty()，遊戲中換縣市時再叫一次（先還原成台中的名字）
 const ORIG = { d: DISTRICTS.map((d) => ({ name: d.name, short: d.short, county: d.county, town: d.town })), p: DEPOTS.map((d) => ({ name: d.name, emoji: d.emoji })) };
+// v82：某個縣市的送貨點名字（跨縣市訂單先顯示目的地的名字用，不會改到現在的 DEPOTS）
+export function depotNamesFor(K) {
+  const out = ORIG.p.map((v) => ({ ...v })), P = (i, name, emoji) => { out[i] = { name, emoji }; };
+  P(DEPOTS.indexOf(LUMBER), K.mtn, K.mtnIc); // 山上林場：照縣市（開始時記的是載入那個縣市的名字）
+  if (K.id === 'taichung') return out;
+  P(0, K.port, '🚢'); P(1, `${K.farm}農會`, '🌾'); P(2, K.ind, '🏭'); P(3, `${K.center}量販店`, '🛒'); P(4, `${K.sw}建材行`, '🧱'); P(5, K.shop, K.shopIc); P(6, K.snack, K.snackIc);
+  P(7, `${K.sw}轉運站`, '📦'); P(8, `${K.n}倉庫`, '🏬'); P(9, `${K.e}冷鏈倉`, '❄️'); P(10, `${K.s}物流中心`, '🚚'); P(11, `${K.port}貨櫃中心`, '⚓');
+  return out;
+}
 export function applyCounty() {
   DISTRICTS.forEach((d, i) => Object.assign(d, ORIG.d[i])); DEPOTS.forEach((d, i) => Object.assign(d, ORIG.p[i]));
   LUMBER.name = COUNTY.mtn; LUMBER.emoji = COUNTY.mtnIc;
@@ -64,9 +73,7 @@ export function applyCounty() {
   const K = COUNTY, D = (i, name, short, town) => Object.assign(DISTRICTS[i], { name, short, county: K.name, town });
   D(0, `${K.short}市區`, '市區', K.center); D(1, `${K.port}區`, K.port, K.port); D(2, K.ind, '工業區', K.ind); D(3, `${K.farm}農業區`, '農業區', K.farm);
   D(4, `${K.short}山區`, '山區', K.mtn); D(5, `${K.sw}轉運區`, K.sw, K.sw); D(6, `${K.n}倉儲區`, K.n, K.n); D(7, `${K.e}冷鏈區`, K.e, K.e); D(8, `${K.s}物流區`, K.s, K.s);
-  const P = (i, name, emoji) => Object.assign(DEPOTS[i], { name, emoji });
-  P(0, K.port, '🚢'); P(1, `${K.farm}農會`, '🌾'); P(2, K.ind, '🏭'); P(3, `${K.center}量販店`, '🛒'); P(4, `${K.sw}建材行`, '🧱'); P(5, K.shop, K.shopIc); P(6, K.snack, K.snackIc);
-  P(7, `${K.sw}轉運站`, '📦'); P(8, `${K.n}倉庫`, '🏬'); P(9, `${K.e}冷鏈倉`, '❄️'); P(10, `${K.s}物流中心`, '🚚'); P(11, `${K.port}貨櫃中心`, '⚓');
+  depotNamesFor(K).forEach((v, i) => Object.assign(DEPOTS[i], v));
   // v79：每個縣市自己的街道（台中維持原樣）。送貨點、加油站、改裝廠、高架橋、港區工業區農業區不開路
   const zones = [1, 2, 3].map((i) => DISTRICTS[i]);
   buildStreets(COUNTY.id, COUNTY.id === 'kaohsiung' ? 'avenue' : COUNTY.style, (x, z) =>

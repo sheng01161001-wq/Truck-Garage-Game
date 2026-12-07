@@ -810,7 +810,7 @@ export function buildHighway(root, ctx) {
     b.position.set(-side * 3.6, 6.45, -side * 0.25); b.castShadow = true; g.add(b);
   };
   gantry(14, 1, `${COUNTY.fw}　東行　${COUNTY.mtn}`, 'ETC 走內側車道　現金走外側');
-  gantry(BORDER_S - 30, 1, '縣市交界　往其他縣市 →', '開過去就可以選要去哪個縣市'); // v78
+  gantry(BORDER_S - 30, 1, `往 ${COUNTY.mtn} →`, '其他縣市：走市區最北／最南的出口'); // v82：不再跳出選縣市
   gantry(90, 1, '休息站　100 公尺', '加油　維修　商店');
   gantry(184, 1, '林場 ↑　山風隧道', '隧道裡是陡坡 8%　大車注意');
   gantry(LEN - PAD_LEN - 60, -1, `${COUNTY.fw} 西行　往 ${COUNTY.short} ↑`, '休息站　收費站');
