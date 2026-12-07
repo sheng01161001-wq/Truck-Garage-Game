@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { clamp, makeNoise, canvasTex, FONT } from './util.js';
 import { asphaltTex, noiseBumpTex, concreteTex, corrugatedTex, boardTex, stripeTex, pbrDetail } from './textures.js';
 import { registerStruct, pickLevel, structHeights, onStruct } from './elevated.js';
-import { COUNTY, BORDER_S } from './regions.js';
+import { COUNTY, BORDER_S, look, seaSide } from './regions.js';
 
 const N = makeNoise(42);
 const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -16,14 +16,27 @@ function spur(x, z) { return 45 * Math.exp(-(((z + 265) / 38) ** 2)) * sm((x - (
 export function naturalHeight(x, z) {
   const d = Math.max(Math.abs(x), Math.abs(z));
   const t = clamp((d - (CITY + 60)) / 520, 0, 1);
-  if (t <= 0) return x < -CITY - 8 ? -9 * sm((-CITY - 8 - x) / 60) : 0;
   const ridge = N.fbm(x / 420 + 10, z / 420 - 3, 5), hills = N.fbm(x / 110, z / 110, 3);
-  const h = t * t * (90 + ridge * 520) + t * hills * 45 + spur(x, z);
-  // v27：西邊是海（市區西邊外面變成海灘、海底）
-  if (x < -CITY - 8) return Math.min(h, -9 * sm((-CITY - 8 - x) / 60));
+  let h = t <= 0 ? 0 : t * t * (90 + ridge * 520) + t * hills * 45 + spur(x, z);
+  // v84：每個縣市地形不一樣（國道山路那一帶不改，路面高度、隧道才不會變）
+  const P = look().terrain, hw = x > 380 && z < 60 && z > -760;
+  if (!hw && d > CITY + 20) {
+    const near = sm((d - (CITY + 40)) / 160); // 出了市區很快就變高
+    if (P === 'plain') h *= 0.22; // 平原：城外一大片平的（稻田）
+    else if (P === 'mountain') h += near * (150 + hills * 90);
+    else if (P === 'basin') h += near * (95 + hills * 60) * (x < -CITY - 20 ? 0.75 : 1);
+    else if (P === 'hills') h += near * (45 + hills * 40);
+    else if (P === 'harbor') h += near * (55 + hills * 45) * (x < -CITY ? 0 : 1);
+    else if (P === 'east' && x < -CITY) h += sm((-x - (CITY + 20)) / 110) * (260 + ridge * 160); // 中央山脈
+    if (look().mark === 'airport') h *= sm((Math.max(Math.abs(x - 60) - 125, Math.abs(z + 685) - 40)) / 50); // 桃園機場：跑道那塊整平
+    if (P === 'mountain') { const L = Math.hypot(x - 660, z - 330); if (L < 175) h = h * sm((L - 120) / 55) - 6 * (1 - sm((L - 120) / 55)); } // 日月潭
+    if (P === 'basin' && x < -CITY - 8 && x > -CITY - 70) h = Math.min(h, -3 * sm((x + CITY + 8) / -16) * sm((x + CITY + 70) / 16)); // 淡水河
+  }
+  const sea = seaSide();
+  if (sea === 'w' && x < -CITY - 8) return Math.min(h, -9 * sm((-CITY - 8 - x) / 60));
+  if (sea === 'e' && x > CITY + 8 && z > 60 && !hw) return Math.min(h, -9 * sm(Math.min(x - CITY - 8, z - 60) / 60));
   return h;
 }
-
 // ---------- 路線：直線＋圓弧 ----------
 const DS = 4;
 const SEGS = [['s', 110], ['a', 110, 90], ['s', 160], ['a', 150, -25], ['s', 100], ['a', 72, 145], ['s', 90]]; // 新增髮夾彎與出彎加速路段

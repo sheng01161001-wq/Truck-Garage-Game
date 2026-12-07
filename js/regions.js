@@ -85,3 +85,27 @@ export function countyPath(a, b) {
   return out;
 }
 export const countyById = (id) => COUNTIES.find((c) => c.id === id);
+// v84：每個縣市的樣子：terrain 地形（coast 西邊海／harbor 港口加山／hills 丘陵／basin 盆地／mountain 山區／plain 平原稻田／east 東部：西邊高山、東南邊海）、
+// trees 路樹（north 榕樹類／south 椰子樹／betel 檳榔椰子＋香蕉）、build 房子（tall 高樓多／brick 紅磚老街／low 矮房子／null 照原本 style）、mark 地標
+export const LOOK = {
+  keelung: { terrain: 'harbor', trees: 'north', build: null, mark: 'cranes', tint: 0xe8f2e8 },
+  taipei: { terrain: 'basin', trees: 'north', build: 'tall', mark: null, tint: 0xeef5e6 },
+  newtaipei: { terrain: 'harbor', trees: 'north', build: 'tall', mark: 'bridge', tint: 0xeef5e6 },
+  taoyuan: { terrain: 'coast', trees: 'north', build: null, mark: 'airport', tint: 0xf2f5e6 },
+  hsinchu: { terrain: 'hills', trees: 'north', build: null, mark: 'science', tint: 0xf2f2e2 },
+  miaoli: { terrain: 'hills', trees: 'north', build: 'low', mark: 'arches', tint: 0xe6f2dc },
+  taichung: { terrain: 'coast', trees: null, build: null, mark: 'opera', tint: 0xffffff },
+  changhua: { terrain: 'plain', trees: 'south', build: 'low', mark: 'buddha', tint: 0xf5f2dc },
+  nantou: { terrain: 'mountain', trees: 'north', build: 'low', mark: 'lake', tint: 0xdcefd6 },
+  yunlin: { terrain: 'plain', trees: 'south', build: 'low', mark: 'temple', tint: 0xf8f0d4 },
+  chiayi: { terrain: 'plain', trees: 'south', build: 'brick', mark: 'train', tint: 0xf8f0d4 },
+  tainan: { terrain: 'coast', trees: 'south', build: 'brick', mark: 'fort', tint: 0xfbefd0 },
+  kaohsiung: { terrain: 'coast', trees: 'south', build: 'tall', mark: null, tint: 0xfbefd0 },
+  pingtung: { terrain: 'coast', trees: 'betel', build: 'low', mark: 'lighthouse', tint: 0xfdeccc },
+  yilan: { terrain: 'east', trees: 'north', build: 'low', mark: 'island', tint: 0xdcf0dc },
+  hualien: { terrain: 'east', trees: 'north', build: 'low', mark: 'gorge', tint: 0xe2f0dc },
+  taitung: { terrain: 'east', trees: 'south', build: 'low', mark: 'balloons', tint: 0xf2efd6 },
+};
+export const look = () => LOOK[COUNTY.id] || LOOK.taichung;
+// 海在哪一邊：'w' 西邊、'e' 東南邊、null 沒有海
+export const seaSide = () => { const t = look().terrain; return t === 'basin' || t === 'mountain' ? null : t === 'east' ? 'e' : 'w'; };

@@ -11,11 +11,13 @@ import {
 import { naturalHeight, terrainHeight, buildHighway, LUMBER, nearHighway, inCity, isInterchangeRoad, PIERS, GATES, hwAt, roadY, TUNNEL_LAMPS } from './highway.js';
 import { nearStruct, buildElevated } from './elevated.js';
 import { ENV } from './envLoader.js';
+import { buildLandmark } from './landmarks.js';
+export const LANDMARK = { cur: null }; // v84：這個縣市的地標（地圖上標出來）
 import { initScenery, setSceneryNight, place, scatter, has, sizeOf } from './scenery.js';
 import { buildTrees } from './trees.js';
 import { terrainMat as groundTex, roadWear, roadDecals } from './terrain.js';
 import { buildGrass } from './grass.js';
-import { COUNTY, IS_TAICHUNG, NORTH_OF, SOUTH_OF, EXIT_N, EXIT_S } from './regions.js';
+import { COUNTY, IS_TAICHUNG, NORTH_OF, SOUTH_OF, EXIT_N, EXIT_S, look, seaSide } from './regions.js';
 import { buildStreets, resetStreets, nearRoad, nearCross, pieces, LINES, allNodes, lineOf, boxNearRoad } from './streets.js';
 
 export const ROADS = [-400, -240, -80, 80, 240, 400];
@@ -86,13 +88,17 @@ applyCounty();
 const N = makeNoise(42);
 export const heightAt = naturalHeight;
 const cGrass = new THREE.Color(0x56703a), cForest = new THREE.Color(0x2f4a2a), cRock = new THREE.Color(0x6f6a62), cSnow = new THREE.Color(0xeef2f5);
+const PADDY = [0x6f9a3c, 0x89a843, 0x5f8a34, 0xb8b25a, 0x7fa64a, 0x9c8f52].map((c) => new THREE.Color(c)), TINT = new THREE.Color();
 function terrainColor(x, z, h, out) {
-  const n = N.n2(x / 30, z / 30);
-  if (h < 25) out.copy(cGrass).lerp(cForest, clamp(h / 25, 0, 1) * 0.7);
+  const n = N.n2(x / 30, z / 30), L = look();
+  if (L.terrain === 'plain' && h < 6) { // v84：彰化雲林嘉義平原＝一格一格的稻田
+    const i = Math.floor(x / 60), j = Math.floor(z / 60), k = ((i * 73856093) ^ (j * 19349663)) >>> 0;
+    out.copy(PADDY[k % PADDY.length]);
+  } else if (h < 25) out.copy(cGrass).lerp(cForest, clamp(h / 25, 0, 1) * 0.7);
   else if (h < 170) out.copy(cForest).lerp(cRock, clamp((h - 120) / 50, 0, 1));
   else if (h < 300) out.copy(cRock).lerp(cSnow, clamp((h - 270) / 30, 0, 1));
   else out.copy(cSnow);
-  return out.multiplyScalar(0.85 + n * 0.3);
+  return out.multiplyScalar(0.85 + n * 0.3).multiply(TINT.set(L.tint));
 }
 const onExitRoad = (x, z) => Math.abs(z) > 440 && Math.abs(x - (z < 0 ? EXIT_N : EXIT_S)) < 12;
 export function onRoad(x, z) {
@@ -253,7 +259,8 @@ function mesh(geo, mat, x, y, z, parent, { cast = true, recv = true, ry = 0 } = 
 export function buildWorld(scene, quality, low = false, real = null) { // real＝{ grass, rad }：HIGH／ULTRA 的寫實地表 // low＝LOW 畫質（手機）
   LAST = [scene, quality, low, real];
   const root = new THREE.Group(); scene.add(root);
-  const R = rng(IS_TAICHUNG ? 2024 : 2024 + [...COUNTY.id].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) % 100000); worldRoot = root; // v78：每個縣市街景排法不一樣 setLowTex(quality === 'low' && low);
+  const R = rng(IS_TAICHUNG ? 2024 : 2024 + [...COUNTY.id].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) % 100000); worldRoot = root; // v78：每個縣市街景排法不一樣
+  setLowTex(quality === 'low' && low);
   initScenery({ low, addSnow, night: (mat, on) => nightMats.push({ mat, on }) });
   const conts = [], CCOL = ['#b03a2e', '#1f618d', '#239b56', '#d4ac0d', '#7d3c98', '#ca6f1e', '#566573', '#cfd3d6', '#8c5a3c'].map((c) => new THREE.Color(c)); // v47：貨櫃最後一次放（InstancedMesh）
   const cont = (x, y, z, ry = 0) => conts.push({ x, y, z, ry, color: CCOL[Math.floor(R() * CCOL.length)] });
@@ -280,7 +287,8 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
   const groundMat = stdMat({ map: gt, roughness: 0.95 });
   // 實拍草地的凹凸細節（照片偏乾黃，所以顏色仍用程式畫的綠草，只借照片的立體感；照片 15 公尺見方 → 重複 72 次）
   if (!real) photoDetail(groundMat, 'aerial_grass_rock', 72, 72, 0.6);
-  wetMats.push({ mat: groundMat, dry: 0.95, wet: 0.6, dryColor: new THREE.Color(1, 1, 1), wetColor: new THREE.Color(0.75, 0.78, 0.75) });
+  const gTint = new THREE.Color(look().tint); groundMat.color.copy(gTint); // v84：每個縣市草地色調不同（北部翠綠、南部偏黃）
+  wetMats.push({ mat: groundMat, dry: 0.95, wet: 0.6, dryColor: gTint, wetColor: gTint.clone().multiplyScalar(0.77) });
   if (real) groundTex(groundMat, 'ground', addSnow);
   const ground = mesh(new THREE.PlaneGeometry(1080, 1080), groundMat, 0, 0, 0, root, { cast: false }); ground.rotation.x = -Math.PI / 2;
 
@@ -296,24 +304,35 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     }, { srgb: false, repeat: true });
     nt.repeat.set(60, 60); anim.sea = nt;
     const seaMat = new THREE.MeshPhysicalMaterial({ color: 0x1f5c7a, roughness: 0.12, metalness: 0.05, normalMap: nt, normalScale: new THREE.Vector2(0.35, 0.35), clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 1.2 });
-    const sea = new THREE.Mesh(new THREE.PlaneGeometry(2600, 3200), seaMat); sea.rotation.x = -Math.PI / 2; sea.position.set(-472 - 1300, 0.05, 0); sea.receiveShadow = true; root.add(sea);
-    const sandM = stdMat({ map: gravelTex([206, 190, 150]), roughness: 1 }); sandM.map.repeat.set(4, 120);
-    const beach = new THREE.Mesh(new THREE.PlaneGeometry(14, 1080), sandM); beach.rotation.x = -Math.PI / 2; beach.position.set(-466, 0.035, 0); beach.receiveShadow = true; root.add(beach);
-    const wallM = pbrDetail(stdMat({ map: concreteTex(), color: 0xb8b3a8, roughness: 0.9 }), 'public/assets/textures/Concrete047A', 2, 2, 0.8);
-    mesh(new THREE.BoxGeometry(1.2, 1.2, 1080), wallM, -472.6, 0.2, 0, root);
-    // 貨輪（停在碼頭外面）
-    const hullM = stdMat({ color: 0x1b2a3a, roughness: 0.6, metalness: 0.3 }), redM = stdMat({ color: 0x8e1b1b, roughness: 0.7 }), whiteM = stdMat({ color: 0xeeeeee, roughness: 0.5 });
-    const ctx2 = ['#b03a2e', '#1f618d', '#239b56', '#d4ac0d', '#7d3c98', '#ca6f1e', '#e5e7e9'].map((c, i) => { const t = corrugatedTex(c, i + 9); t.repeat.set(3, 1); return stdMat({ map: t, roughness: 0.55, metalness: 0.35 }); });
-    const cgeo = new THREE.BoxGeometry(2.5, 2.6, 12);
-    if (has('ship')) { place(root, 'ship', -515, 0.6, 160, 0, { sc: 0.8 }); place(root, 'ship', -660, 0.6, -120, 0.35, { sc: 0.9, cast: false }); }
-    else for (const [sx, sz, len] of [[-508, 160, 120], [-640, -120, 150]]) {
-      const ship = new THREE.Group(); ship.position.set(sx, 0, sz); root.add(ship);
-      mesh(new THREE.BoxGeometry(24, 9, len), hullM, 0, 2.5, 0, ship);
-      mesh(new THREE.BoxGeometry(24.2, 2.2, len + 0.2), redM, 0, -0.6, 0, ship);
-      mesh(new THREE.CylinderGeometry(12, 12, 9, 24, 1, false, 0, Math.PI), hullM, 0, 2.5, len / 2, ship).rotation.y = -Math.PI / 2;
-      mesh(new THREE.BoxGeometry(20, 14, 12), whiteM, 0, 14, -len / 2 + 10, ship);
-      mesh(new THREE.BoxGeometry(22, 1, 4), whiteM, 0, 21.5, -len / 2 + 10, ship);
-      for (let i = 0; i < 7; i++) for (let row = 0; row < Math.floor(len / 14) - 2; row++) for (let k = 0; k < 2 + Math.floor(R() * 3); k++) mesh(cgeo, ctx2[Math.floor(R() * ctx2.length)], -7.5 + i * 2.55, 8.3 + k * 2.6, -len / 2 + 22 + row * 13, ship, { cast: k === 0 });
+    // v84：海在哪一邊看縣市（西部西邊、東部東南邊、台北南投沒有海）
+    const SEA = seaSide(), sandM0 = () => { const m = stdMat({ map: gravelTex([206, 190, 150]), roughness: 1 }); return m; };
+    if (SEA === 'e') {
+      const sea = new THREE.Mesh(new THREE.PlaneGeometry(2600, 3200), seaMat); sea.rotation.x = -Math.PI / 2; sea.position.set(472 + 1300, 0.05, 62 + 1600); sea.receiveShadow = true; root.add(sea);
+      const b1 = sandM0(); b1.map.repeat.set(4, 60); const beachA = new THREE.Mesh(new THREE.PlaneGeometry(14, 480), b1); beachA.rotation.x = -Math.PI / 2; beachA.position.set(466, 0.035, 300); root.add(beachA);
+      const b2 = sandM0(); b2.map.repeat.set(4, 100); const beachB = new THREE.Mesh(new THREE.PlaneGeometry(14, 900), b2); beachB.rotation.x = -Math.PI / 2; beachB.rotation.z = Math.PI / 2; beachB.position.set(468 + 450, 0.035, 58); root.add(beachB);
+      if (has('ship')) place(root, 'ship', 700, 0.6, 420, Math.PI / 2, { sc: 0.8, cast: false });
+    } else if (SEA === null) {
+      if (look().terrain === 'basin') { const river = new THREE.Mesh(new THREE.PlaneGeometry(56, 3200), seaMat); river.rotation.x = -Math.PI / 2; river.position.set(-499, 0.06, 0); root.add(river); } // 淡水河
+    } else {
+      const sea = new THREE.Mesh(new THREE.PlaneGeometry(2600, 3200), seaMat); sea.rotation.x = -Math.PI / 2; sea.position.set(-472 - 1300, 0.05, 0); sea.receiveShadow = true; root.add(sea);
+      const sandM = stdMat({ map: gravelTex([206, 190, 150]), roughness: 1 }); sandM.map.repeat.set(4, 120);
+      const beach = new THREE.Mesh(new THREE.PlaneGeometry(14, 1080), sandM); beach.rotation.x = -Math.PI / 2; beach.position.set(-466, 0.035, 0); beach.receiveShadow = true; root.add(beach);
+      const wallM = pbrDetail(stdMat({ map: concreteTex(), color: 0xb8b3a8, roughness: 0.9 }), 'public/assets/textures/Concrete047A', 2, 2, 0.8);
+      mesh(new THREE.BoxGeometry(1.2, 1.2, 1080), wallM, -472.6, 0.2, 0, root);
+      // 貨輪（停在碼頭外面）
+      const hullM = stdMat({ color: 0x1b2a3a, roughness: 0.6, metalness: 0.3 }), redM = stdMat({ color: 0x8e1b1b, roughness: 0.7 }), whiteM = stdMat({ color: 0xeeeeee, roughness: 0.5 });
+      const ctx2 = ['#b03a2e', '#1f618d', '#239b56', '#d4ac0d', '#7d3c98', '#ca6f1e', '#e5e7e9'].map((c, i) => { const t = corrugatedTex(c, i + 9); t.repeat.set(3, 1); return stdMat({ map: t, roughness: 0.55, metalness: 0.35 }); });
+      const cgeo = new THREE.BoxGeometry(2.5, 2.6, 12);
+      if (has('ship')) { place(root, 'ship', -515, 0.6, 160, 0, { sc: 0.8 }); place(root, 'ship', -660, 0.6, -120, 0.35, { sc: 0.9, cast: false }); }
+      else for (const [sx, sz, len] of [[-508, 160, 120], [-640, -120, 150]]) {
+        const ship = new THREE.Group(); ship.position.set(sx, 0, sz); root.add(ship);
+        mesh(new THREE.BoxGeometry(24, 9, len), hullM, 0, 2.5, 0, ship);
+        mesh(new THREE.BoxGeometry(24.2, 2.2, len + 0.2), redM, 0, -0.6, 0, ship);
+        mesh(new THREE.CylinderGeometry(12, 12, 9, 24, 1, false, 0, Math.PI), hullM, 0, 2.5, len / 2, ship).rotation.y = -Math.PI / 2;
+        mesh(new THREE.BoxGeometry(20, 14, 12), whiteM, 0, 14, -len / 2 + 10, ship);
+        mesh(new THREE.BoxGeometry(22, 1, 4), whiteM, 0, 21.5, -len / 2 + 10, ship);
+        for (let i = 0; i < 7; i++) for (let row = 0; row < Math.floor(len / 14) - 2; row++) for (let k = 0; k < 2 + Math.floor(R() * 3); k++) mesh(cgeo, ctx2[Math.floor(R() * ctx2.length)], -7.5 + i * 2.55, 8.3 + k * 2.6, -len / 2 + 22 + row * 13, ship, { cast: k === 0 });
+      }
     }
   }
 
@@ -710,6 +729,8 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
       addBox(lx, lz, 30, 30);
     }
   }
+  // ---------- v84：每個縣市的地標 ----------
+  { const L = buildLandmark(look().mark, { root, stdMat, night: (mat, on) => nightMats.push({ mat, on }), th: terrainHeight }); LANDMARK.cur = L; }
   // ---------- 隨機大樓 ----------
   let placed = 0, tries = 0;
   if (has('row_a') && has('ind_docks')) {
@@ -719,6 +740,10 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     if (METRO) inT = [['row_d', 1], ['apt_balcony', 1.5], ['apt_corner', 1.5], ['apt_modern', 2.5], ['off_brick', 1.5], ['off_glass', 3.5], ['off_fin', 3], ['off_terrace', 1.5], ['apt_tower', 3.5]];
     else if (TOWN) inT = inT.filter(([n]) => !['off_glass', 'apt_tower'].includes(n));
     else if (RURAL) inT = [['row_a', 3], ['row_b', 3], ['row_c', 3], ['row_d', 2], ['apt_balcony', 0.8], ['cstore', 1]];
+    const BL = look().build; // v84：街景依縣市（新北桃園高雄多高樓、鄉下多透天、台南嘉義紅磚老街）
+    if (BL === 'tall' && !METRO) inT = inT.map(([n, w]) => [n, ['apt_tower', 'off_glass', 'apt_modern', 'off_fin'].includes(n) ? w * 2.5 : w]).concat(inT.some(([n]) => n === 'apt_tower') ? [] : [['apt_tower', 2.5], ['off_glass', 2]]);
+    else if (BL === 'low') inT = inT.filter(([n]) => !['off_glass', 'apt_tower', 'off_fin'].includes(n)).map(([n, w]) => [n, n.startsWith('row') ? w * 1.6 : w]);
+    else if (BL === 'brick') inT = inT.filter(([n]) => !['off_glass', 'apt_tower'].includes(n)).map(([n, w]) => [n, n === 'off_brick' ? w * 3 + 2 : n.startsWith('row') ? w * 1.4 : w]);
     const outT = [['row_a', 2], ['row_b', 1.6], ['row_c', 2.4], ['row_d', 1], ['apt_gallery', 1], ['cstore', 0.9], ['ind_workshop', 2.4], ['ind_cold', 0.9], ['ind_docks', 1], ['ind_saw', 0.6], ['ind_frame', 1.2]];
     const SC = { apt_tower: 0.72, ind_cold: 0.75, ind_docks: 0.72, ind_saw: 0.75, apt_gallery: 0.85, ind_frame: 0.8 };
     const pick = (T) => { let t = R() * T.reduce((a, b) => a + b[1], 0); for (const [n, w] of T) { t -= w; if (t <= 0) return n; } return T[0][0]; };
@@ -851,6 +876,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     // v47：台灣常見的行道樹（大王椰子、榕樹、樟樹類）、香蕉、山上的針葉林和蕨類
     const list = [], okAt = (x, z) => {
       if (nearHighway(x, z) || nearStruct(x, z, 4) || onExitRoad(x, z)) return false;
+      { const L = LANDMARK.cur; if (L && L.clear && Math.hypot(x - L.x, z - L.z) < L.clear) return false; } // v84：地標旁邊不長樹
       if (Math.max(Math.abs(x), Math.abs(z)) < 465) {
         if (nearRoad(x, z, 9)) return false;
         if (keepAway.some(([kx, kz, d]) => Math.hypot(x - kx, z - kz) < d * 0.7)) return false;
@@ -865,7 +891,7 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
     };
     // 路邊的大王椰子（港區、農業區外環路）和行道樹（市區人行道外側）
     for (const line of ROADS) for (const ax of ['z', 'x']) for (const side of [1, -1]) {
-      const inner = Math.abs(line) === 80, kind = inner ? (line > 0 ? 'lime' : 'beech') : Math.abs(line) === 400 ? 'palm' : 'banyan', step = inner ? 17 : Math.abs(line) === 400 ? 21 : 26;
+      const TR = look().trees, inner = Math.abs(line) === 80, kind = inner ? (TR === 'betel' ? 'palm' : line > 0 ? 'lime' : 'beech') : Math.abs(line) === 400 || TR === 'south' || TR === 'betel' ? 'palm' : TR === 'north' ? 'beech' : 'banyan', step = inner ? 17 : Math.abs(line) === 400 ? 21 : 26;
       for (let a = -446; a < 446; a += step * (0.85 + R() * 0.3)) {
         if (R() < 0.3 || nearCross(ax, line, a, 16)) continue;
         const o = line + side * (ROAD_W / 2 + 3.9), x = ax === 'z' ? o : a, z = ax === 'z' ? a : o; if (heightAt(x, z) > 1 || !okAt(x, z)) continue;
@@ -880,8 +906,9 @@ export function buildWorld(scene, quality, low = false, real = null) { // real�
       }
     };
     const lo = quality === 'low', tk = low ? 0.55 : 1;
-    spread(lo ? 420 * tk : 900, 455, -1, 1, [['plane', 2], ['banyan', 3], ['lime', 2], ['beech', 2], ['palm', 1], ['banana', 1.2], ['bush', 3]]);
-    spread(lo ? 2400 * tk : 8500, 1050, 5, 95, [['beech', 3], ['lime', 3], ['plane', 2], ['banyan', 1.5], ['fern', 1], ['pine', 1.5], ['spruce', 1]]);
+    const TRK = look().trees; // v84：北部多落葉樹、南部多椰子香蕉、屏東滿滿檳榔（用椰子代替）
+    spread(lo ? 420 * tk : 900, 455, -1, 1, TRK === 'betel' ? [['palm', 6], ['banana', 3], ['banyan', 1], ['bush', 2]] : TRK === 'south' ? [['palm', 3], ['banana', 2.5], ['banyan', 3], ['plane', 1], ['bush', 3]] : TRK === 'north' ? [['plane', 3], ['lime', 3], ['beech', 3], ['banyan', 1], ['bush', 3]] : [['plane', 2], ['banyan', 3], ['lime', 2], ['beech', 2], ['palm', 1], ['banana', 1.2], ['bush', 3]]);
+    spread(lo ? 2400 * tk : 8500, 1050, 5, 95, TRK === 'betel' || TRK === 'south' ? [['palm', 3], ['banana', 2], ['banyan', 3], ['beech', 1.5], ['fern', 1.5]] : [['beech', 3], ['lime', 3], ['plane', 2], ['banyan', 1.5], ['fern', 1], ['pine', 1.5], ['spruce', 1]]);
     spread(lo ? 1200 * tk : 4200, 1150, 60, 175, [['spruce', 4], ['pine', 3], ['beech', 1]]);
     buildTrees(root, list, { addSnow, low: lo, lite: low });
   } else {

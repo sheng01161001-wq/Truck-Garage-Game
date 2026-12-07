@@ -37,7 +37,7 @@ import { CITY_SIZE, LEN as HW_LEN } from './js/highway.js';
 import { COUNTIES, COUNTY, COUNTY_IDS, IS_TAICHUNG, BORDER_S, NORTH_OF, SOUTH_OF, NB, EXIT_N, EXIT_S, EXIT_Z, setCounty, countyPath, countyById } from './js/regions.js';
 import { groundAt, surfaceY, hwPen, hwAt, hwProject, inCity, inTunnel, nearTunnel, updateHighway, speedLimitAt, restZoneAt, nearRest, isEtcLane, TOLL_S, TUNNEL_LAMPS, PTS as HW_PTS } from './js/highway.js';
 
-const VERSION = 'v83';
+const VERSION = 'v84';
 const GARAGE_QUIET = 0.3; // v75：不在開車（改裝廠、主選單、暫停）時引擎聲只剩 3 成
 const $ = (s) => document.querySelector(s);
 const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -2984,7 +2984,7 @@ function toggleMap(on) {
   if (show) {
     const dpr = Math.min(2, window.devicePixelRatio || 1); wmCv.width = Math.round(innerWidth * dpr); wmCv.height = Math.round(innerHeight * dpr);
     const b = mapBounds(); WMV.min = Math.min(wmCv.width / (b.x1 - b.x0), wmCv.height / (b.z1 - b.z0)) * 0.9; WMV.max = 6 * dpr;
-    WMV.scale = clamp(WMV.scale, WMV.min, WMV.max); if (!WMV.init) { WMV.init = true; WMV.scale = clamp(0.5 * dpr, WMV.min, WMV.max); } // v82：一打開看得到上下的隔壁縣市
+    WMV.scale = clamp(WMV.scale, WMV.min, WMV.max); if (!WMV.init) { WMV.init = true; WMV.scale = clamp(wmCv.height * 0.8 / 920, WMV.min, WMV.max); } /* v84：一打開市區佔畫面 8 成高，上下露出隔壁縣市 */ // v82：一打開看得到上下的隔壁縣市
     WMV.follow = true; renderMap(); Snd.click();
   }
 }
